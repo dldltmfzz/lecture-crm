@@ -1,0 +1,75 @@
+name: Office isolated database verification
+
+on:
+  push:
+    branches: ["pixel-ai-office/phase0-readiness"]
+    paths:
+      - "docs/office-task-storage-review.sql"
+      - "docs/office-ai-budget-review.sql"
+      - "tests/office-db/**"
+      - ".github/workflows/office-db-verify.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout reviewed code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run isolated synthetic PostgreSQL tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="office-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$name" \
+            -e POSTGRES_PASSWORD=synthetic-test-only \
+            -e POSTGRES_DB=office_ci \
+            -v "$PWD:/suite:ro" postgres:17
+          ready=0
+          for i in $(seq 1 60); do
+            if docker exec "$name" pg_isready -U postgres -d office_ci >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" -eq 1
+          docker exec "$name" psql -X -v ON_ERROR_STOP=1 -U postgres -d office_ci -f /suite/tests/office-db/verify.sql
+          claim() {
+            docker exec "$name" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d office_ci \
+              -c "SET ROLE service_role; SELECT public.office_task_claim('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000203',1,'$1');"
+          }
+          claim '00000000-0000-4000-8000-000000000303' > "$RUNNER_TEMP/claim1.txt" &
+          first=$!
+          claim '00000000-0000-4000-8000-000000000304' > "$RUNNER_TEMP/claim2.txt" &
+          second=$!
+          wait "$first"
+          wait "$second"
+          test "$(cat "$RUNNER_TEMP/claim1.txt" "$RUNNER_TEMP/claim2.txt" | sort | tr -d '\n')" = "ft"
+          echo "PASS: simultaneous claims allow exactly one execution"
+          # Verify a synthetic backup and restore into another disposable database.
+          docker exec "$name" pg_dump -U postgres -Fc -f /tmp/office-fixture.dump office_ci
+          docker exec "$name" createdb -U postgres office_restore
+          docker exec "$name" pg_restore --exit-on-error -U postgres -d office_restore /tmp/office-fixture.dump
+          digest() {
+            docker exec "$name" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d "$1" -c "
+              SELECT md5(jsonb_build_array(
+                (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM public.office_tasks t),
+                (SELECT jsonb_agg(to_jsonb(t) ORDER BY task_id,version) FROM public.office_task_history t),
+                (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM public.office_ai_budgets t),
+                (SELECT jsonb_agg(to_jsonb(t) ORDER BY execution_id,sequence) FROM public.office_ai_calls t)
+              )::text);"
+          }
+          before="$(digest office_ci)"
+          after="$(digest office_restore)"
+          test -n "$before"
+          test "$before" = "$after"
+          test "$(docker exec "$name" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d office_restore -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname IN ('office_tasks','office_task_history','office_ai_budgets','office_ai_calls') AND c.relrowsecurity;")" = "4"
+          echo "PASS: synthetic PostgreSQL backup and restore preserve data and RLS"

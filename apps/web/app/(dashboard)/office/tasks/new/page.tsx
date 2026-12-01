@@ -1,188 +1,79 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import Link from "next/link";
-import { ClipboardList, Clock3, FileCheck2, FlaskConical, ShieldCheck, Sparkles } from "lucide-react";
+import { useRef, useState } from "react";
+import { ClipboardList, Clock3, FlaskConical, ShieldCheck, Sparkles } from "lucide-react";
+import { createTask, runLectureWorkflow, decideTask, demoPorts, type Task, type LectureInput, type Decision } from "@/features/office/workflow";
 
-type DemoTask = {
-  id: string;
-  topic: string;
-  audience: string;
-  level: string;
-  objective: string;
-  outcome: string;
-  topics: string;
-  exercise: boolean;
-  notes: string;
-};
-
-const steps = [
-  ["업무 접수", "대표가 강의 조건을 입력합니다."],
-  ["담당 AI 배정", "강의기획팀 테스트 직원에게 배정합니다."],
-  ["강의안 초안", "60분 구성과 실습안을 작성합니다."],
-  ["별도 AI 검수", "시간·목표·난이도·실습을 교차 검토합니다."],
-  ["대표 최종 확인", "승인·수정 요청·보류를 결정합니다."],
-] as const;
+const initial: LectureInput = { topic: "AI 입문 특강", audience: "AI를 처음 접하는 성인 학습자", level: "완전 초보", objective: "AI의 기본 개념을 이해하고 업무에 활용한다.", outcome: "업무용 프롬프트와 요약 결과물", topics: "생성형 AI 이해, 프롬프트, 문서 요약", exercise: true, notes: "" };
+const demoRepresentative = { job_role: "CEO", permission_level: "SUPER_ADMIN", account_status: "ACTIVE" };
+const inputClass = "w-full rounded-xl border border-white/10 bg-[#0b0d11] px-3 py-3 text-sm outline-none focus:border-[#64d8ff]";
+const panelClass = "rounded-2xl border border-white/10 bg-[#111318] p-5 md:p-6";
+const buttonClass = "rounded-xl border border-white/15 px-4 py-2 text-sm font-semibold disabled:opacity-40";
+const statusLabels: Record<Task["status"], string> = { RECEIVED: "접수", DRAFTING: "작성 중", REVIEWING: "검수 중", REVISING: "수정 중", READY_FOR_APPROVAL: "대표 확인 대기", NEEDS_REPRESENTATIVE_REVIEW: "추가 검토 필요", FAILED: "실행 실패", APPROVED: "데모 승인", CHANGES_REQUESTED: "수정 요청", HELD: "보류" };
 
 export default function NewOfficeTaskPage() {
-  const [topic, setTopic] = useState("AI 입문 특강");
-  const [audience, setAudience] = useState("AI를 처음 접하는 성인 학습자");
-  const [level, setLevel] = useState("완전 초보");
-  const [objective, setObjective] = useState("AI의 기본 개념을 이해하고 일상 업무에 활용할 수 있다.");
-  const [outcome, setOutcome] = useState("수강생이 직접 프롬프트를 작성하고 결과물을 완성한다.");
-  const [topics, setTopics] = useState("생성형 AI 이해, 좋은 질문 작성법, 문서 요약, 실습");
-  const [exercise, setExercise] = useState(true);
-  const [notes, setNotes] = useState("");
-  const [task, setTask] = useState<DemoTask | null>(null);
-
-  const taskId = useMemo(() => task?.id ?? "생성 전", [task]);
-
-  function createDemoTask(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setTask({
-      id: `DEMO-${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}`,
-      topic,
-      audience,
-      level,
-      objective,
-      outcome,
-      topics,
-      exercise,
-      notes,
-    });
+  const [form, setForm] = useState<LectureInput>(initial);
+  const [task, setTask] = useState<Task | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [feedback, setFeedback] = useState("");
+  const running = useRef(false);
+  const last = task?.attempts.at(-1);
+  const canDecide = !!task && ["READY_FOR_APPROVAL", "NEEDS_REPRESENTATIVE_REVIEW", "FAILED", "HELD"].includes(task.status);
+  function update<K extends keyof LectureInput>(key: K, value: LectureInput[K]) { setForm(previous => ({ ...previous, [key]: value })); }
+  async function run(next: Task) {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true); setError(""); setTask(next);
+    try { setTask(await runLectureWorkflow(next, demoPorts)); }
+    catch { setError("업무 실행을 시작할 수 없습니다."); }
+    finally { running.current = false; setBusy(false); }
   }
-
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (running.current) return;
+    try { setFeedback(""); void run(createTask(form, "DEMO-" + crypto.randomUUID())); }
+    catch (e) { setError(e instanceof Error ? e.message : "입력 오류"); }
+  }
+  function decide(action: Decision) {
+    if (!task || running.current) return;
+    setError("");
+    try {
+      // Simulation only. Real approvals require server-side identity and atomic persistence.
+      const next = decideTask(task, action, demoRepresentative, feedback);
+      if (action === "REQUEST_CHANGES") { setFeedback(""); void run(next); }
+      else setTask(next);
+    } catch (e) { setError(e instanceof Error ? e.message : "결정 오류"); }
+  }
   return (
-    <div className="mx-auto max-w-[1500px] space-y-7">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-semibold tracking-[.18em] text-[#64d8ff]">
-            <Sparkles size={15} /> PIXEL AI OFFICE / TASK STUDIO
-          </div>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight md:text-4xl">새 업무 지시</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-[#A3A9B5]">
-            대표의 지시를 업무 단위로 만들고, 담당 AI·검수 AI·대표 확인으로 이어지는 첫 번째 실전 워크플로입니다.
-          </p>
-        </div>
-        <div className="rounded-xl border border-[#ffb84d]/30 bg-[#ffb84d]/10 px-4 py-3 text-xs text-[#ffd28a]">
-          <div className="flex items-center gap-2 font-semibold"><FlaskConical size={15} /> DEMO ONLY</div>
-          <p className="mt-1 max-w-xs leading-5">현재는 화면 시연용입니다. 데이터 저장, AI 호출, 실제 검수는 연결되지 않았습니다.</p>
-        </div>
-      </div>
-
-      <div className="grid gap-5 xl:grid-cols-[1.1fr_.9fr]">
-        <form onSubmit={createDemoTask} className="rounded-2xl border border-white/10 bg-[#111318] p-5 md:p-7">
-          <div className="flex items-center gap-3 border-b border-white/10 pb-5">
-            <div className="rounded-xl bg-[#64d8ff]/10 p-3 text-[#64d8ff]"><ClipboardList size={21} /></div>
-            <div>
-              <h2 className="font-semibold">대표 업무 지시</h2>
-              <p className="mt-1 text-xs text-[#7f8795]">강의기획팀 · 60분 강의안 초안 작성</p>
-            </div>
-          </div>
-
-          <div className="mt-6 grid gap-5">
-            <label className="grid gap-2 text-sm">
-              <span className="font-medium">강의 주제</span>
-              <input required value={topic} onChange={(e) => setTopic(e.target.value)} className="rounded-xl border border-white/10 bg-[#0b0d11] px-4 py-3 outline-none focus:border-[#64d8ff]/70" />
-            </label>
-            <div className="grid gap-4 md:grid-cols-2">
-              <label className="grid gap-2 text-sm">
-                <span className="font-medium">대상 수강생</span>
-                <input required value={audience} onChange={(e) => setAudience(e.target.value)} className="rounded-xl border border-white/10 bg-[#0b0d11] px-4 py-3 outline-none focus:border-[#64d8ff]/70" />
-              </label>
-              <label className="grid gap-2 text-sm">
-                <span className="font-medium">AI 활용 수준</span>
-                <select value={level} onChange={(e) => setLevel(e.target.value)} className="rounded-xl border border-white/10 bg-[#0b0d11] px-4 py-3 outline-none focus:border-[#64d8ff]/70">
-                  <option>완전 초보</option><option>기초 사용자</option><option>실무 활용자</option><option>고급 사용자</option>
-                </select>
-              </label>
-            </div>
-            <label className="grid gap-2 text-sm">
-              <span className="font-medium">강의 목표</span>
-              <textarea required rows={2} value={objective} onChange={(e) => setObjective(e.target.value)} className="resize-y rounded-xl border border-white/10 bg-[#0b0d11] px-4 py-3 outline-none focus:border-[#64d8ff]/70" />
-            </label>
-            <label className="grid gap-2 text-sm">
-              <span className="font-medium">원하는 교육 결과물</span>
-              <textarea rows={2} value={outcome} onChange={(e) => setOutcome(e.target.value)} className="resize-y rounded-xl border border-white/10 bg-[#0b0d11] px-4 py-3 outline-none focus:border-[#64d8ff]/70" />
-            </label>
-            <label className="grid gap-2 text-sm">
-              <span className="font-medium">포함할 내용</span>
-              <textarea rows={2} value={topics} onChange={(e) => setTopics(e.target.value)} className="resize-y rounded-xl border border-white/10 bg-[#0b0d11] px-4 py-3 outline-none focus:border-[#64d8ff]/70" />
-            </label>
-            <label className="flex items-center gap-3 rounded-xl border border-white/10 bg-[#0b0d11] p-4 text-sm">
-              <input type="checkbox" checked={exercise} onChange={(e) => setExercise(e.target.checked)} className="h-4 w-4 accent-[#64d8ff]" />
-              실습 포함
-            </label>
-            <label className="grid gap-2 text-sm">
-              <span className="font-medium">특별 요청 사항</span>
-              <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="예: 휴대폰만으로 가능한 실습, 특정 도구 사용 등" className="resize-y rounded-xl border border-white/10 bg-[#0b0d11] px-4 py-3 outline-none focus:border-[#64d8ff]/70" />
-            </label>
-          </div>
-
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-5">
-            <div className="flex items-center gap-2 text-sm text-[#A3A9B5]"><Clock3 size={16} /> 강의 시간 <strong className="text-white">60분 고정</strong></div>
-            <button type="submit" className="rounded-xl bg-[#64d8ff] px-5 py-3 text-sm font-semibold text-[#071018] transition hover:bg-[#8ce3ff]">데모 업무 생성</button>
-          </div>
+    <div className="mx-auto max-w-[1500px] space-y-6">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div><div className="flex items-center gap-2 text-xs font-semibold tracking-widest text-[#64d8ff]"><Sparkles size={16}/> PIXEL AI OFFICE / TASK STUDIO</div><h1 className="mt-3 text-3xl font-semibold">대표 업무 지시</h1><p className="mt-2 text-sm text-[#a3a9b5]">첫 번째 업무 · 60분 강의안 작성 및 검수</p></div>
+        <div className="max-w-sm rounded-xl border border-[#ffb84d]/30 bg-[#ffb84d]/10 p-3 text-xs leading-5 text-[#ffd28a]"><strong className="flex items-center gap-2"><FlaskConical size={16}/> DEMO ONLY</strong>규칙 기반 시뮬레이션입니다. 실제 AI 호출, 서버 저장, 승인 실행은 없습니다. 가상 정보만 입력하세요. 페이지를 닫으면 기록이 사라집니다.</div>
+      </header>
+      {error && <p role="alert" className="rounded-xl border border-red-400/40 p-3 text-sm text-red-300">{error}</p>}
+      <div className="grid items-start gap-5 xl:grid-cols-[1fr_1.2fr]">
+        <form className={panelClass + " space-y-4"} onSubmit={submit}>
+          <h2 className="flex items-center gap-2 font-semibold"><ClipboardList size={18}/> 강의 지시 조건</h2>
+          <fieldset disabled={busy} className="space-y-4">
+            <label className="block space-y-2 text-sm">강의 주제<input className={inputClass} value={form.topic} required maxLength={160} onChange={e => update("topic", e.target.value)}/></label>
+            <label className="block space-y-2 text-sm">대상 수강생<input className={inputClass} value={form.audience} required maxLength={300} onChange={e => update("audience", e.target.value)}/></label>
+            <label className="block space-y-2 text-sm">AI 활용 수준<select className={inputClass} value={form.level} onChange={e => update("level", e.target.value)}><option>완전 초보</option><option>기초 사용자</option><option>실무 활용자</option><option>고급 사용자</option></select></label>
+            {([["objective","강의 목표",1000],["outcome","원하는 결과물",1000],["topics","포함할 내용",1500],["notes","특별 요청 사항",1500]] as const).map(([key,label,max]) => <label key={key} className="block space-y-2 text-sm">{label}<textarea className={inputClass} rows={2} value={form[key]} required={key === "objective"} maxLength={max} onChange={e => update(key,e.target.value)}/></label>)}
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.exercise} onChange={e => update("exercise",e.target.checked)}/> 실습 포함</label>
+          </fieldset>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4"><span className="flex items-center gap-2 text-sm"><Clock3 size={16}/> 60분 고정</span><button disabled={busy} type="submit" className={buttonClass + " bg-[#64d8ff] text-[#071018]"}>{busy ? "시뮬레이션 실행 중" : "데모 업무 생성 및 검수"}</button></div>
         </form>
-
-        <div className="space-y-5">
-          <section className="rounded-2xl border border-white/10 bg-[#111318] p-5 md:p-6">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="font-semibold">업무 진행 흐름</h2>
-              <span className="text-[11px] text-[#7f8795]">WORKFLOW PREVIEW</span>
-            </div>
-            <div className="mt-5 space-y-4">
-              {steps.map(([title, description], index) => (
-                <div key={title} className="flex gap-3">
-                  <div className="flex flex-col items-center">
-                    <div className={`flex h-8 w-8 items-center justify-center rounded-full border ${task && index === 0 ? "border-[#64d8ff] bg-[#64d8ff]/15 text-[#64d8ff]" : "border-white/10 bg-[#0b0d11] text-[#7f8795]"}`}>{index + 1}</div>
-                    {index < steps.length - 1 && <div className="mt-1 h-7 w-px bg-white/10" />}
-                  </div>
-                  <div className="pt-1">
-                    <div className="text-sm font-medium">{title}</div>
-                    <p className="mt-1 text-xs leading-5 text-[#7f8795]">{description}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
+        <div className="space-y-4">
+          <section className={panelClass} aria-live="polite">
+            <h2 className="flex items-center gap-2 font-semibold"><ShieldCheck size={18} className="text-[#64d8ff]"/> 업무 상태 및 결과</h2>
+            {!task ? <p className="mt-4 text-sm text-[#a3a9b5]">왼쪽에서 가상 업무를 생성하세요.</p> : <>
+              <p className="mt-3 break-all font-mono text-xs text-[#64d8ff]">{task.id}</p><p className="mt-2 text-sm text-[#ffd28a]">{busy ? "시뮬레이션 처리 중" : statusLabels[task.status]} · DEMO</p>
+              {last && <div className="mt-5 space-y-3"><h3 className="break-words text-xl font-semibold">{last.draft.title}</h3><p className="break-words text-sm text-[#a3a9b5]">{last.draft.audience}</p><p className="break-words text-sm">목표: {last.draft.objective}</p><div className="space-y-2">{last.draft.agenda.map((a,i)=><div key={i} className="rounded-lg border border-white/10 bg-[#0b0d11] p-3"><div className="text-sm font-semibold">{a.minutes}분 · {a.title}</div><p className="mt-1 break-words text-xs text-[#a3a9b5]">{a.detail}</p></div>)}</div><p className="text-sm">시간 합계: {last.draft.agenda.reduce((s,a)=>s+a.minutes,0)}분</p><p className="break-words text-sm">실습: {last.draft.exercise}</p><p className="break-words text-sm">산출물: {last.draft.deliverable}</p><p className="break-words text-xs text-[#a3a9b5]">{last.draft.cautions}</p><div className="rounded-lg bg-white/5 p-3 text-sm"><strong>규칙 검수: {last.checks.length === 0 && last.review.passed ? "통과" : "수정 필요"}</strong>{[...new Set([...last.checks,...last.review.findings])].map(f=><p key={f} className="mt-1 break-words text-xs">{f}</p>)}<p className="mt-2 text-xs text-[#a3a9b5]">별도 AI 모델 검수가 아닌 테스트용 규칙 검수입니다.</p></div></div>}
+            </>}
           </section>
-
-          <section className="rounded-2xl border border-[#64d8ff]/20 bg-[linear-gradient(145deg,rgba(100,216,255,.08),rgba(17,19,24,.95)_50%)] p-5 md:p-6">
-            <div className="flex items-center gap-2 text-[#64d8ff]"><FileCheck2 size={18} /><h2 className="font-semibold text-white">업무 카드 미리보기</h2></div>
-            {task ? (
-              <div className="mt-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-xs text-[#64d8ff]">{task.id}</span>
-                  <span className="rounded-full bg-[#ffb84d]/10 px-3 py-1 text-[11px] text-[#ffd28a]">데모 접수 완료 · DB 저장 안 됨</span>
-                </div>
-                <h3 className="text-xl font-semibold">{task.topic}</h3>
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div className="rounded-lg bg-black/20 p-3"><div className="text-[#7f8795]">담당 팀</div><div className="mt-1">강의기획팀</div></div>
-                  <div className="rounded-lg bg-black/20 p-3"><div className="text-[#7f8795]">담당자</div><div className="mt-1">테스트 AI 직원</div></div>
-                  <div className="rounded-lg bg-black/20 p-3"><div className="text-[#7f8795]">강의 시간</div><div className="mt-1">60분</div></div>
-                  <div className="rounded-lg bg-black/20 p-3"><div className="text-[#7f8795]">현재 상태</div><div className="mt-1">DEMO_CREATED</div></div>
-                </div>
-                <div className="rounded-lg bg-black/20 p-3 text-xs leading-5 text-[#A3A9B5]">
-                  <strong className="text-white">목표:</strong> {task.objective}
-                  <br /><strong className="text-white">대상:</strong> {task.audience} · {task.level}
-                  <br /><strong className="text-white">포함 내용:</strong> {task.topics}
-                  <br /><strong className="text-white">실습:</strong> {task.exercise ? "포함" : "미포함"}
-                </div>
-                <p className="text-xs text-[#ffd28a]">다음 단계인 AI 초안 작성·독립 검수·대표 승인은 아직 연결되지 않았습니다.</p>\n                <Link href={`/office/tasks/${task.id}`} className="inline-flex rounded-lg border border-[#64d8ff]/30 px-4 py-2 text-xs font-semibold text-[#64d8ff] hover:bg-[#64d8ff]/10">업무 상세 미리보기 열기</Link>
-              </div>
-            ) : (
-              <div className="mt-5 rounded-xl border border-dashed border-white/15 p-8 text-center">
-                <ClipboardList className="mx-auto text-[#7f8795]" size={28} />
-                <p className="mt-3 text-sm font-medium">아직 생성된 업무가 없습니다.</p>
-                <p className="mt-1 text-xs text-[#7f8795]">왼쪽에서 강의 조건을 입력하고 데모 업무를 생성하세요.</p>
-              </div>
-            )}
-          </section>
-
-          <div className="flex gap-3 rounded-xl border border-white/10 bg-[#111318] p-4 text-xs leading-5 text-[#A3A9B5]">
-            <ShieldCheck className="mt-0.5 shrink-0 text-[#48c78e]" size={18} />
-            <p>이 시연 화면은 실제 수강생 정보나 운영 데이터를 사용하지 않습니다. 실제 업무 저장과 AI 실행은 별도 백엔드·권한·비용 통제를 연결한 뒤 활성화합니다.</p>
-          </div>
+          {task && <><section className={panelClass}><h2 className="font-semibold">대표 결정 시뮬레이션</h2><p className="mt-2 text-xs text-[#a3a9b5]">실제 대표 승인 기록은 생성되지 않습니다.</p><label className="mt-3 block space-y-2 text-sm">수정 요청<textarea className={inputClass} value={feedback} maxLength={1500} rows={2} onChange={e=>setFeedback(e.target.value)} disabled={busy || !canDecide}/></label><div className="mt-3 flex flex-wrap gap-2"><button type="button" className={buttonClass} disabled={busy || task.status!=="READY_FOR_APPROVAL"} onClick={()=>decide("APPROVE")}>데모 승인</button><button type="button" className={buttonClass} disabled={busy || !canDecide || !feedback.trim()} onClick={()=>decide("REQUEST_CHANGES")}>수정 요청 및 재검수</button><button type="button" className={buttonClass} disabled={busy || !canDecide || task.status==="HELD"} onClick={()=>decide("HOLD")}>보류</button></div></section>
+          <section className={panelClass}><h2 className="font-semibold">시뮬레이션 이력</h2><p className="mt-2 text-xs text-[#a3a9b5]">실행 사이클 {task.cycle}회 · 저장된 시도 {task.attempts.length}회 · 브라우저 메모리 한정</p><ol className="mt-3 space-y-2">{task.events.map((event,i)=><li key={i} className="rounded-lg bg-black/20 p-3 text-xs"><span className="text-[#64d8ff]">{new Date(event.at).toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul"})}</span> · {event.message}</li>)}</ol></section></>}
         </div>
       </div>
     </div>

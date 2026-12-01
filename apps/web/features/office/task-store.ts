@@ -1,0 +1,59 @@
+import { createTask, decideTask, isRepresentative, runLectureWorkflow, type Decision, type LectureInput, type Ports, type Representative, type Task } from "./workflow";
+
+export type Snapshot = { task: Task; version: number; running: boolean };
+export type Actor = Representative & { auth_user_id: string };
+export type Rpc = (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function requireId(id: string): string { if (!uuid.test(id)) throw Error("OFFICE_INVALID_ID"); return id; }
+function object(x: unknown): Record<string, unknown> { if (!x || typeof x !== "object" || Array.isArray(x)) throw Error("OFFICE_STORAGE_RESPONSE"); return x as Record<string, unknown>; }
+function snapshot(x: unknown, id: string): Snapshot {
+  const v = object(x), t = object(v.task);
+  if (t.id !== id || !Number.isSafeInteger(v.version) || Number(v.version) < 1 || typeof v.running !== "boolean" || !Array.isArray(t.attempts) || !Array.isArray(t.events) || typeof t.status !== "string") throw Error("OFFICE_STORAGE_RESPONSE");
+  return { task: t as unknown as Task, version: Number(v.version), running: v.running };
+}
+// Internal server module. The caller must obtain the actor from a verified session,
+// not request JSON. No browser endpoint or credentials are defined here.
+export function createTaskStore(rpc: Rpc, getActor: () => Promise<Actor | null>) {
+  if (typeof window !== "undefined") throw Error("OFFICE_SERVER_ONLY");
+  async function actor(): Promise<Actor> {
+    const a = await getActor();
+    if (!a || !isRepresentative(a)) throw Error("OFFICE_FORBIDDEN");
+    requireId(a.auth_user_id);
+    return a;
+  }
+  async function call(name: string, args: Record<string, unknown>): Promise<unknown> {
+    const result = await rpc(name, args);
+    if (result.error) throw Error("OFFICE_STORAGE_FAILED");
+    return result.data;
+  }
+  async function read(a: Actor, id: string) {
+    return snapshot(await call("office_task_read", { p_actor: a.auth_user_id, p_id: requireId(id) }), id);
+  }
+  async function commit(a: Actor, old: Snapshot, next: Task, operation: string, token: string | null) {
+    return snapshot(await call("office_task_commit", { p_actor: a.auth_user_id, p_id: old.task.id, p_expected: old.version, p_operation: operation, p_token: token, p_state: next }), old.task.id);
+  }
+  return {
+    async create(input: LectureInput, requestId: string): Promise<Snapshot> {
+      const a = await actor(), id = requireId(requestId);
+      const task = createTask(input, id);
+      return snapshot(await call("office_task_create", { p_actor: a.auth_user_id, p_id: id, p_state: task }), id);
+    },
+    async get(id: string): Promise<Snapshot> { return read(await actor(), id); },
+    async execute(id: string, expectedVersion: number, executionId: string, makePorts: () => Ports): Promise<Snapshot> {
+      const a = await actor(), old = await read(a, id), token = requireId(executionId);
+      if (old.version !== expectedVersion || old.running || !["RECEIVED", "CHANGES_REQUESTED"].includes(old.task.status)) throw Error("OFFICE_EXECUTION_CONFLICT");
+      // No provider may execute before exclusive claim. A lost/uncertain claim must not be retried automatically.
+      const claimed = await call("office_task_claim", { p_actor: a.auth_user_id, p_id: id, p_expected: old.version, p_token: token });
+      if (claimed !== true) throw Error("OFFICE_EXECUTION_CONFLICT");
+      const next = await runLectureWorkflow(old.task, makePorts());
+      // If execution or commit fails, leave lock for manual reconciliation. Never retry paid work automatically.
+      return commit(a, old, next, "EXECUTE", token);
+    },
+    async decide(id: string, expectedVersion: number, decision: Decision, note = ""): Promise<Snapshot> {
+      const a = await actor(), old = await read(a, id);
+      if (old.version !== expectedVersion || old.running) throw Error("OFFICE_STALE_VERSION");
+      const next = decideTask(old.task, decision, a, note);
+      return commit(a, old, next, decision, null);
+    }
+  };
+}

@@ -23,8 +23,14 @@
 - Read-only exact count check: public.profiles=1; legacy_crm.users=1; legacy_crm.courses=2; legacy_crm.options=34; other inspected tables=0.
 - No schema/data/security changes were applied during inspection.
 
+### Newly added demo UI (2026-12-01)
+- Added `apps/web/app/(dashboard)/office/tasks/new/page.tsx` on the preparation branch.
+- This is a DEMO ONLY, browser-local form and workflow preview for the representative's 60-minute lecture task.
+- It creates a temporary in-browser demo task card only. It does not write to Supabase, call an LLM, run reviewer AI, or persist approval/audit records.
+- The route is expected at `/office/tasks/new` after the branch is checked out and the existing app runs locally. It has not yet been typechecked, linted, built, or browser-tested.
+
 ### Not yet completed
-- No application source code for PIXEL AI task orchestration has been implemented.
+- No server-side PIXEL AI task orchestration has been implemented.
 - No actual agent execution or reviewer AI workflow has been run.
 - No local install/typecheck/test/lint/build has been run in this session.
 - Cloudflare production runtime has not been independently verified.
@@ -227,7 +233,7 @@ Do not create 27 final employee identities until the representative approves the
 | Canonical migrations recovered | Not complete |
 | Cloudflare runtime verification | Not complete |
 | Local app tests | Not run |
-| First workflow UI | Not built |
+| First workflow UI | Demo-only screen added; not yet tested |
 | Task persistence | Not built |
 | Drafting AI | Not connected |
 | Reviewer AI | Not connected |

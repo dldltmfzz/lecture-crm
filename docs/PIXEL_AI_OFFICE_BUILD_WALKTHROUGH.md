@@ -25,6 +25,8 @@
 
 ### Newly added demo UI (2026-12-01)
 - Added `apps/web/app/(dashboard)/office/tasks/new/page.tsx` on the preparation branch.
+- Added `apps/web/app/(dashboard)/office/tasks/[taskId]/page.tsx` with a clearly labeled sample 60-minute lecture outline, workflow preview, review rubric and disabled approval controls.
+- Linked the generated in-browser demo task card to its detail preview route.
 - This is a DEMO ONLY, browser-local form and workflow preview for the representative's 60-minute lecture task.
 - It creates a temporary in-browser demo task card only. It does not write to Supabase, call an LLM, run reviewer AI, or persist approval/audit records.
 - The route is expected at `/office/tasks/new` after the branch is checked out and the existing app runs locally. It has not yet been typechecked, linted, built, or browser-tested.

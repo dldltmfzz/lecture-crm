@@ -58,8 +58,8 @@ declare b public.office_ai_budgets%rowtype; charge bigint; previous_count intege
 begin
   if not public.office_task_actor_allowed(p_actor) then return false; end if;
   if p_sequence is null or p_sequence not between 1 and 8
-    or p_stage is distinct from case when p_sequence%2=1 then 'draft' else 'review' end
-    or p_max_output is distinct from case when p_stage='draft' then 2500 else 1800 end
+    or p_stage is distinct from (case when p_sequence%2=1 then 'draft' else 'review' end)
+    or p_max_output is distinct from (case when p_stage='draft' then 2500 else 1800 end)
     or p_input_bytes is null or p_input_bytes not between 1 and 60000
     or p_model is null or p_execution is null then return false; end if;
   perform 1 from public.office_tasks t where t.id=p_task and t.owner_auth_user_id=p_actor

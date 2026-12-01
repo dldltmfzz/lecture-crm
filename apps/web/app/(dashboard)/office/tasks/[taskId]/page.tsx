@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Clock3, FileText, FlaskConical, ShieldCheck, Sparkles } from "lucide-react";
 
 const agenda = [
@@ -12,7 +13,7 @@ const agenda = [
 
 export default async function OfficeTaskDetailPage({ params }: { params: Promise<{ taskId: string }> }) {
   const { taskId } = await params;
-  const isDemo = taskId.startsWith("DEMO-") || taskId === "sample";
+  if (taskId !== "sample") notFound();
   return (
     <div className="mx-auto max-w-[1400px] space-y-7">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -22,7 +23,7 @@ export default async function OfficeTaskDetailPage({ params }: { params: Promise
           <h1 className="mt-3 text-3xl font-semibold">AI 입문 특강 60분 강의안</h1>
           <p className="mt-2 text-sm text-[#A3A9B5]">강의기획팀 · 테스트 업무 · 업무 ID {taskId}</p>
         </div>
-        <div className="rounded-xl border border-[#ffb84d]/30 bg-[#ffb84d]/10 px-4 py-3 text-xs text-[#ffd28a]"><div className="flex items-center gap-2 font-semibold"><FlaskConical size={15}/> {isDemo ? "DEMO / SAMPLE" : "PREVIEW ONLY"}</div><p className="mt-1">실제 AI 실행·DB 저장 결과가 아닙니다.</p></div>
+        <div className="rounded-xl border border-[#ffb84d]/30 bg-[#ffb84d]/10 px-4 py-3 text-xs text-[#ffd28a]"><div className="flex items-center gap-2 font-semibold"><FlaskConical size={15}/> DEMO / SAMPLE</div><p className="mt-1">실제 AI 실행·DB 저장 결과가 아닙니다.</p></div>
       </div>
 
       <div className="grid gap-5 xl:grid-cols-[1.4fr_.8fr]">
@@ -43,7 +44,7 @@ export default async function OfficeTaskDetailPage({ params }: { params: Promise
           <section className="rounded-2xl border border-white/10 bg-[#111318] p-5">
             <h2 className="font-semibold">업무 파이프라인</h2>
             <div className="mt-4 space-y-4">
-              {["대표 업무 접수","강의기획 테스트 직원 배정","강의안 초안 작성","별도 검수 AI 확인","대표 최종 승인"].map((label,i)=><div key={label} className="flex items-center gap-3"><div className={`flex h-8 w-8 items-center justify-center rounded-full ${i===0?"bg-[#48c78e]/15 text-[#48c78e]":"bg-white/5 text-[#7f8795]"}`}>{i===0?<CheckCircle2 size={17}/>:i+1}</div><div><p className="text-sm">{label}</p><p className="text-[11px] text-[#7f8795]">{i===0?"데모 화면에서 입력된 것으로 가정":"아직 실제 실행되지 않음"}</p></div></div>)}
+              {["대표 업무 접수","강의기획 테스트 직원 배정","강의안 초안 작성","별도 검수 AI 확인","대표 최종 승인"].map((label,i)=><div key={label} className="flex items-center gap-3"><div className={`flex h-8 w-8 items-center justify-center rounded-full ${i===0?"bg-[#48c78e]/15 text-[#48c78e]":"bg-white/5 text-[#7f8795]"}`}>{i===0?<CheckCircle2 size={17}/>:i+1}</div><div><p className="text-sm">{label}</p><p className="text-[11px] text-[#7f8795]">{i===0?"고정 예시 화면":"아직 실제 실행되지 않음"}</p></div></div>)}
             </div>
           </section>
           <section className="rounded-2xl border border-[#64d8ff]/20 bg-[#111318] p-5">

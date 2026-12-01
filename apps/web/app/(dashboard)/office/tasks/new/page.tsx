@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { ClipboardList, Clock3, FileCheck2, FlaskConical, ShieldCheck, Sparkles } from "lucide-react";
 
 type DemoTask = {
@@ -167,7 +168,7 @@ export default function NewOfficeTaskPage() {
                   <br /><strong className="text-white">포함 내용:</strong> {task.topics}
                   <br /><strong className="text-white">실습:</strong> {task.exercise ? "포함" : "미포함"}
                 </div>
-                <p className="text-xs text-[#ffd28a]">다음 단계인 AI 초안 작성·독립 검수·대표 승인은 아직 연결되지 않았습니다.</p>
+                <p className="text-xs text-[#ffd28a]">다음 단계인 AI 초안 작성·독립 검수·대표 승인은 아직 연결되지 않았습니다.</p>\n                <Link href={`/office/tasks/${task.id}`} className="inline-flex rounded-lg border border-[#64d8ff]/30 px-4 py-2 text-xs font-semibold text-[#64d8ff] hover:bg-[#64d8ff]/10">업무 상세 미리보기 열기</Link>
               </div>
             ) : (
               <div className="mt-5 rounded-xl border border-dashed border-white/15 p-8 text-center">

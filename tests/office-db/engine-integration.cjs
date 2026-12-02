@@ -18,6 +18,7 @@ const signatures = {
   office_task_create:{p_actor:"uuid",p_id:"uuid",p_state:"jsonb"},
   office_task_read:{p_actor:"uuid",p_id:"uuid"},
   office_task_list:{p_actor:"uuid",p_limit:"integer"},
+  office_handoff_list:{p_actor:"uuid",p_limit:"integer"},
   office_task_claim:{p_actor:"uuid",p_id:"uuid",p_expected:"bigint",p_token:"uuid"},
   office_task_commit:{p_actor:"uuid",p_id:"uuid",p_expected:"bigint",p_operation:"text",p_token:"uuid",p_state:"jsonb"},
   office_budget_reserve:{p_actor:"uuid",p_task:"uuid",p_execution:"uuid",p_budget:"uuid",p_sequence:"integer",p_stage:"text",p_model:"text",p_input_bytes:"integer",p_max_output:"integer"},
@@ -156,5 +157,19 @@ async function run() {
   assert.equal(p5.calls(),0);
   assert.equal(sql("SELECT reserved_micros FROM public.office_ai_budgets WHERE id="+literal(b4,"uuid")+";"),"20");
   console.log("PASS: unknown provider outcome retains reservation and blocks subsequent spending");
+  const handoffs=await store.handoffs(50);
+  const normal=handoffs.filter(h=>h.taskId===id);
+  assert.equal(normal.length,1);
+  assert.equal(normal[0].sequence,2);
+  assert.equal(normal[0].fromSlot,"3F-02");
+  assert.equal(normal[0].toSlot,"3F-03");
+  const revisions=handoffs.filter(h=>h.taskId===id2).sort((a,b)=>a.sequence-b.sequence);
+  assert.deepEqual(revisions.map(h=>h.sequence),[2,3,4]);
+  assert.equal(revisions[1].fromSlot,"3F-03");
+  assert.equal(revisions[1].toSlot,"3F-02");
+  assert.ok(!handoffs.some(h=>[id3,id4,id6].includes(h.taskId)));
+  assert.equal((await createTaskStore(rpc,async()=>other).handoffs()).length,0);
+  await assert.rejects(()=>createTaskStore(rpc,async()=>staff).handoffs(),/FORBIDDEN/);
+  console.log("PASS: real RPC handoff projection, revisions and exclusion of uncertain calls");
 }
 run().catch(error=>{console.error(error.message);process.exitCode=1;});

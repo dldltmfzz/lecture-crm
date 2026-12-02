@@ -5,6 +5,7 @@ import { isRepresentative } from "@/features/office/workflow";
 import { createOfficeTrial, readOfficeTrial, executeOfficeTrial, decideOfficeTrial, trialStorageEnabled, trialAiEnabled } from "@/features/office/trial-service";
 import type { Snapshot } from "@/features/office/task-store";
 import type { Status } from "@/features/office/workflow";
+import { approvedLectureDraft } from "@/features/office/lecture-pptx";
 
 export const dynamic = "force-dynamic";
 const path = "/office/tasks/trial";
@@ -73,6 +74,10 @@ export default async function OfficeTrialPage({searchParams}: {searchParams: Pro
   }
   const task = snapshot?.task;
   const latest = task?.attempts.at(-1);
+  let canExport = false;
+  if (snapshot) {
+    try { approvedLectureDraft(snapshot,snapshot.version); canExport = true; } catch { /* exact approved snapshot only */ }
+  }
   const notice = scalar(query.notice);
   const errors: Record<string,string> = {
     create_failed:"업무 등록을 확인하지 못했습니다. 같은 업무 ID로 조회한 후 다시 판단하세요.",
@@ -130,6 +135,7 @@ export default async function OfficeTrialPage({searchParams}: {searchParams: Pro
             <div className="flex flex-wrap gap-2"><button className={button} name="decision" value="APPROVE" disabled={task.status!=="READY_FOR_APPROVAL"}>승인</button><button className={button} name="decision" value="REQUEST_CHANGES">수정 요청</button><button className={button} name="decision" value="HOLD" disabled={task.status==="HELD"}>보류</button></div>
             <p className="text-xs text-[#a3a9b5]">수정 요청은 비용을 발생시키지 않으며, 다음 AI 실행은 별도 승인해야 합니다.</p>
           </form>}
+          {canExport && <section className={panel+" space-y-3"}><h2 className="font-semibold">4F 디자인팀 · PPT 제작</h2><p className="text-sm text-[#a3a9b5]">승인된 강의안 버전에서 편집 가능한 16:9 PowerPoint 초안 파일을 생성합니다. 추가 모델 호출, 외부 업로드 또는 게시를 하지 않습니다. 실제 교육 전 디자인과 내용을 확인하세요.</p><a href={path+"/pptx?task="+encodeURIComponent(task.id)+"&version="+snapshot.version} className={button+" inline-block bg-[#64d8ff] text-[#071018]"}>승인 강의안 PPTX 생성 및 다운로드</a></section>}
           <section className={panel}><h2 className="font-semibold">업무 감사 이력</h2><ol className="mt-3 space-y-2">{task.events.map((e,i)=><li key={i} className="rounded-lg bg-white/5 p-3 text-sm">{new Date(e.at).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})} · {e.message}</li>)}</ol></section>
           <Link href={path} className={button}>새 업무</Link>
         </>}

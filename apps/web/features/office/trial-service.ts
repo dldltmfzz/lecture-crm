@@ -5,6 +5,7 @@ import { isRepresentative } from "./workflow";
 import { createSupabaseOfficeTaskStore } from "./server-store";
 import { runPaidOfficeTask } from "./server-runner";
 import type { BoardResult } from "./task-board";
+import type { HandoffResult } from "./handoffs";
 
 const idSchema = z.string().uuid().transform(x => x.toLowerCase());
 const versionSchema = z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
@@ -59,6 +60,16 @@ export async function readOfficeBoard(): Promise<BoardResult> {
   try {
     await authorize();
     return {kind:"ready",rows:await createSupabaseOfficeTaskStore().list(50)};
+  } catch {
+    return {kind:"unavailable"};
+  }
+}
+
+export async function readOfficeHandoffs(): Promise<HandoffResult> {
+  if (!trialStorageEnabled()) return {kind:"disabled"};
+  try {
+    await authorize();
+    return {kind:"ready",rows:await createSupabaseOfficeTaskStore().handoffs(50)};
   } catch {
     return {kind:"unavailable"};
   }

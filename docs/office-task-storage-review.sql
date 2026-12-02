@@ -8,6 +8,10 @@ create table public.office_tasks (
   id uuid primary key,
   owner_auth_user_id uuid not null,
   state jsonb not null check (jsonb_typeof(state) = 'object'),
+  -- Fixed, immutable assignment for the first supported workflow.
+  workflow_key text not null default 'lecture_v1' check (workflow_key = 'lecture_v1'),
+  drafter_slot text not null default '3F-02' check (drafter_slot = '3F-02'),
+  reviewer_slot text not null default '3F-03' check (reviewer_slot = '3F-03'),
   version bigint not null default 1 check (version >= 1),
   run_token uuid,
   claimed_at timestamptz,
@@ -27,7 +31,9 @@ create table public.office_task_history (
 alter table public.office_tasks enable row level security;
 alter table public.office_task_history enable row level security;
 revoke all on public.office_tasks, public.office_task_history from public, anon, authenticated, service_role;
-grant select, insert, update on public.office_tasks to service_role;
+grant select, insert on public.office_tasks to service_role;
+grant update(state,version,run_token,claimed_at,updated_at) on public.office_tasks to service_role;
+create index office_tasks_owner_updated_idx on public.office_tasks(owner_auth_user_id,updated_at desc,id desc);
 grant select, insert on public.office_task_history to service_role;
 
 -- Existing role/profile columns must be reconciled with live schema before application.
@@ -167,6 +173,28 @@ grant execute on function public.office_task_create(uuid,uuid,jsonb) to service_
 grant execute on function public.office_task_read(uuid,uuid) to service_role;
 grant execute on function public.office_task_claim(uuid,uuid,bigint,uuid) to service_role;
 grant execute on function public.office_task_commit(uuid,uuid,bigint,text,uuid,jsonb) to service_role;
+
+-- A bounded, minimal work list: no brief, result content, provider IDs, or lock token.
+-- A lock indicates an outstanding execution, NOT proof that a worker is alive.
+create function public.office_task_list(p_actor uuid,p_limit integer) returns jsonb
+language plpgsql stable security invoker set search_path = '' as $
+declare rows jsonb;
+begin
+  if not public.office_task_actor_allowed(p_actor) then raise exception 'office_forbidden'; end if;
+  if p_limit is null or p_limit not between 1 and 50 then raise exception 'office_invalid_limit'; end if;
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id',t.id,'topic',left(t.state->'input'->>'topic',160),
+    'status',t.state->>'status','version',t.version,'cycle',t.state->'cycle',
+    'attemptCount',jsonb_array_length(t.state->'attempts'),
+    'workflow',t.workflow_key,'drafterSlot',t.drafter_slot,'reviewerSlot',t.reviewer_slot,
+    'running',t.run_token is not null,'claimedAt',t.claimed_at,'updatedAt',t.updated_at
+  ) order by t.updated_at desc,t.id desc),'[]'::jsonb) into rows
+  from (select * from public.office_tasks where owner_auth_user_id=p_actor order by updated_at desc,id desc limit p_limit) t;
+  return rows;
+end;
+$;
+revoke all on function public.office_task_list(uuid,integer) from public, anon, authenticated, service_role;
+grant execute on function public.office_task_list(uuid,integer) to service_role;
 
 commit;
 

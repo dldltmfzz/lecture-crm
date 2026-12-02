@@ -4,6 +4,7 @@ import { getCurrentProfile } from "@/lib/auth/profile";
 import { isRepresentative } from "./workflow";
 import { createSupabaseOfficeTaskStore } from "./server-store";
 import { runPaidOfficeTask } from "./server-runner";
+import type { BoardResult } from "./task-board";
 
 const idSchema = z.string().uuid().transform(x => x.toLowerCase());
 const versionSchema = z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
@@ -51,4 +52,14 @@ export async function decideOfficeTrial(id: unknown, version: unknown, decision:
     idSchema.parse(id), versionSchema.parse(version), decisionSchema.parse(decision),
     z.string().trim().max(1500).parse(note)
   );
+}
+
+export async function readOfficeBoard(): Promise<BoardResult> {
+  if (!trialStorageEnabled()) return {kind:"disabled"};
+  try {
+    await authorize();
+    return {kind:"ready",rows:await createSupabaseOfficeTaskStore().list(50)};
+  } catch {
+    return {kind:"unavailable"};
+  }
 }

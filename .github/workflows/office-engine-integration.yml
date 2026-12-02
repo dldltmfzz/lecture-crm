@@ -1,0 +1,49 @@
+name: Office engine integration
+
+on:
+  push:
+    branches: ["pixel-ai-office/phase0-readiness"]
+    paths:
+      - "apps/web/features/office/**"
+      - "docs/office-task-storage-review.sql"
+      - "docs/office-ai-budget-review.sql"
+      - "tests/office-db/**"
+      - ".github/workflows/office-engine-integration.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout reviewed code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compile office engine
+        run: |
+          npx --yes --package typescript@5.9.3 tsc --strict --skipLibCheck --target ES2022 --lib ES2022,DOM --module commonjs --outDir "$RUNNER_TEMP/office-engine" apps/web/features/office/workflow.ts apps/web/features/office/model-provider.ts apps/web/features/office/task-store.ts apps/web/features/office/spend-ledger.ts
+      - name: Verify real PostgreSQL and simulated model end-to-end
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="office-engine-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$name" --network none \
+            -e POSTGRES_PASSWORD=synthetic-test-only \
+            -e POSTGRES_DB=office_ci \
+            -v "$PWD:/suite:ro" postgres:17
+          ready=0
+          for i in $(seq 1 60); do
+            if docker exec "$name" pg_isready -h 127.0.0.1 -U postgres -d office_ci >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" -eq 1
+          docker exec "$name" psql -X -v ON_ERROR_STOP=1 -U postgres -d office_ci -f /suite/tests/office-db/verify.sql
+          node tests/office-db/engine-integration.cjs "$name" "$RUNNER_TEMP/office-engine"

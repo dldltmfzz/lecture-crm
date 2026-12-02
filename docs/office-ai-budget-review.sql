@@ -121,6 +121,43 @@ revoke all on function public.office_budget_reserve(uuid,uuid,uuid,uuid,integer,
 revoke all on function public.office_budget_settle(uuid,uuid,uuid,uuid,integer,text,text,integer,integer,text,text,integer,integer) from public, anon, authenticated, service_role;
 grant execute on function public.office_budget_reserve(uuid,uuid,uuid,uuid,integer,text,text,integer,integer) to service_role;
 grant execute on function public.office_budget_settle(uuid,uuid,uuid,uuid,integer,text,text,integer,integer,text,text,integer,integer) to service_role;
+-- A handoff is projected only when adjacent calls in the SAME execution
+-- have both settled successfully. It is historical evidence, not a live heartbeat.
+-- Never return execution tokens, model IDs, response IDs, budgets or content.
+create index office_ai_calls_task_actor_created_idx on public.office_ai_calls(task_id,actor_id,created_at desc);
+create function public.office_handoff_list(p_actor uuid,p_limit integer) returns jsonb
+language plpgsql stable security invoker set search_path='' as $handoff$
+declare result jsonb;
+begin
+  if not public.office_task_actor_allowed(p_actor) then raise exception 'office_forbidden'; end if;
+  if p_limit is null or p_limit not between 1 and 50 then raise exception 'office_invalid_limit'; end if;
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id',q.handoff_id,'taskId',q.task_id,'topic',q.topic,
+    'fromSlot',q.from_slot,'toSlot',q.to_slot,'sequence',q.sequence,
+    'at',q.created_at,'confirmedAt',q.settled_at
+  ) order by q.created_at desc,q.handoff_id desc),'[]'::jsonb) into result
+  from (
+    select md5(n.execution_id::text || ':' || n.sequence::text) as handoff_id,
+      n.task_id,left(t.state->'input'->>'topic',160) as topic,
+      case when p.stage='draft' then t.drafter_slot else t.reviewer_slot end as from_slot,
+      case when n.stage='draft' then t.drafter_slot else t.reviewer_slot end as to_slot,
+      n.sequence,n.created_at,n.settled_at
+    from public.office_tasks t
+    join public.office_ai_calls n on n.task_id=t.id and n.actor_id=p_actor
+    join public.office_ai_calls p on p.execution_id=n.execution_id and p.sequence=n.sequence-1
+      and p.task_id=n.task_id and p.actor_id=n.actor_id and p.budget_id=n.budget_id
+    where t.owner_auth_user_id=p_actor and t.workflow_key='lecture_v1'
+      and p.status='completed' and n.status='completed'
+      and p.stage<>n.stage and p.settled_at is not null and n.settled_at is not null
+      and p.settled_at<=n.created_at and n.created_at<=n.settled_at
+    order by n.created_at desc,handoff_id desc limit p_limit
+  ) q;
+  return result;
+end;
+$handoff$;
+revoke all on function public.office_handoff_list(uuid,integer) from public,anon,authenticated,service_role;
+grant execute on function public.office_handoff_list(uuid,integer) to service_role;
+
 commit;
 
 -- Required release gates:

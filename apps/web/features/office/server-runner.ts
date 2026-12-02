@@ -2,6 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentProfile } from "@/lib/auth/profile";
 import { isRepresentative } from "./workflow";
+import { assertLectureRoute } from "./organization";
 import { createModelPorts } from "./model-provider";
 import { createRpcSpendLedger } from "./spend-ledger";
 import { createSupabaseOfficeTaskStore } from "./server-store";
@@ -25,5 +26,6 @@ export async function runPaidOfficeTask(taskId: string, expectedVersion: number,
   // Construct before acquiring the lock so bad configuration cannot strand a task.
   // Constructing the provider performs no external requests.
   const ports = createModelPorts({ enabled: true, apiKey, draftModel, reviewModel, executionId, minimumReviewScore }, ledger);
+  assertLectureRoute(ports);
   return createSupabaseOfficeTaskStore().execute(taskId, expectedVersion, executionId, () => ports);
 }

@@ -104,16 +104,27 @@ async function run() {
   assert.equal(sql("SELECT reserved_micros FROM public.office_ai_budgets WHERE id="+literal(b2,"uuid")+";"),"60");
   console.log("PASS: independent review rejection and bounded revision persisted");
 
-  // An insufficient budget must stop before the provider is invoked.
+  // A disabled budget must stop before the provider is invoked.
   const id3=fixture(503), ex3=fixture(603), b3=fixture(703);
-  budget(b3,10);
+  budget(b3,30,false);
   await store.create(input,id3);
   const p3=ports(id3,ex3,b3,[]);
   const blocked=await store.execute(id3,1,ex3,()=>p3.ports);
   assert.equal(blocked.task.status,"FAILED");
   assert.equal(p3.calls(),0);
   assert.equal(sql("SELECT reserved_micros FROM public.office_ai_budgets WHERE id="+literal(b3,"uuid")+";"),"0");
-  console.log("PASS: budget exhaustion blocks transport before any model call");
+  console.log("PASS: disabled budget blocks transport before any model call");
+
+  // A valid cap sufficient for the draft but not for review must stop at one call.
+  const id6=fixture(506), ex6=fixture(606), b6=fixture(706);
+  budget(b6,20);
+  await store.create(input,id6);
+  const p6=ports(id6,ex6,b6,[draft]);
+  const exhausted=await store.execute(id6,1,ex6,()=>p6.ports);
+  assert.equal(exhausted.task.status,"FAILED");
+  assert.equal(p6.calls(),1);
+  assert.equal(sql("SELECT reserved_micros FROM public.office_ai_budgets WHERE id="+literal(b6,"uuid")+";"),"20");
+  console.log("PASS: budget exhaustion blocks the next model call");
 
   // An uncertain response remains reserved and prevents later spending.
   const id4=fixture(504), ex4=fixture(604), b4=fixture(704);

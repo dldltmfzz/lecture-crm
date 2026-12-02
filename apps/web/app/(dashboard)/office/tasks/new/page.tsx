@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { ClipboardList, Clock3, FlaskConical, ShieldCheck, Sparkles } from "lucide-react";
 import { createTask, runLectureWorkflow, decideTask, demoPorts, type Task, type LectureInput, type Decision } from "@/features/office/workflow";
 
@@ -51,6 +52,7 @@ export default function NewOfficeTaskPage() {
         <div><div className="flex items-center gap-2 text-xs font-semibold tracking-widest text-[#64d8ff]"><Sparkles size={16}/> PIXEL AI OFFICE / TASK STUDIO</div><h1 className="mt-3 text-3xl font-semibold">대표 업무 지시</h1><p className="mt-2 text-sm text-[#a3a9b5]">첫 번째 업무 · 60분 강의안 작성 및 검수</p></div>
         <div className="max-w-sm rounded-xl border border-[#ffb84d]/30 bg-[#ffb84d]/10 p-3 text-xs leading-5 text-[#ffd28a]"><strong className="flex items-center gap-2"><FlaskConical size={16}/> DEMO ONLY</strong>규칙 기반 시뮬레이션입니다. 실제 AI 호출, 서버 저장, 승인 실행은 없습니다. 가상 정보만 입력하세요. 페이지를 닫으면 기록이 사라집니다.</div>
       </header>
+      <div><Link href="/office/tasks/trial" className={buttonClass + " inline-block"}>실전 테스트 관제실 열기</Link><p className="mt-2 text-xs text-[#a3a9b5]">실전 실행은 서버 설정 및 예산 승인 전까지 잠겨 있습니다.</p></div>
       {error && <p role="alert" className="rounded-xl border border-red-400/40 p-3 text-sm text-red-300">{error}</p>}
       <div className="grid items-start gap-5 xl:grid-cols-[1fr_1.2fr]">
         <form className={panelClass + " space-y-4"} onSubmit={submit}>

@@ -158,3 +158,45 @@ begin
   perform public.office_task_create(ceo,t3,jsonb_set(initial,'{id}',to_jsonb(t3::text)));
 end $$;
 reset role;
+
+-- Verify assignment persistence and list isolation without exposing full task content.
+do $$
+begin
+  assert not has_column_privilege('service_role','public.office_tasks','drafter_slot','UPDATE');
+  assert not has_column_privilege('service_role','public.office_tasks','reviewer_slot','UPDATE');
+  assert not has_column_privilege('service_role','public.office_tasks','owner_auth_user_id','UPDATE');
+  assert not has_function_privilege('authenticated','public.office_task_list(uuid,integer)','EXECUTE');
+end $$;
+set role service_role;
+do $$
+declare
+  ceo constant uuid:='00000000-0000-4000-8000-000000000001';
+  other_ceo constant uuid:='00000000-0000-4000-8000-000000000002';
+  staff constant uuid:='00000000-0000-4000-8000-000000000003';
+  t2 constant uuid:='00000000-0000-4000-8000-000000000202';
+  rows jsonb;
+begin
+  rows:=public.office_task_list(ceo,50);
+  assert jsonb_array_length(rows)=3;
+  assert jsonb_array_length(public.office_task_list(ceo,1))=1;
+  assert public.office_task_list(other_ceo,50)='[]'::jsonb;
+  assert not exists(select 1 from jsonb_array_elements(rows) r
+     where r->>'drafterSlot' is distinct from '3F-02' or r->>'reviewerSlot' is distinct from '3F-03'
+       or r->>'workflow' is distinct from 'lecture_v1'
+       or r ? 'state' or r ? 'run_token' or r ? 'input' or r ? 'owner_auth_user_id');
+  assert exists(select 1 from jsonb_array_elements(rows) r where r->>'id'=t2::text and r->'running'='true'::jsonb and r->>'claimedAt' is not null);
+  begin
+    perform public.office_task_list(staff,50);
+    raise exception 'unexpected staff list access';
+  exception when raise_exception then
+    if sqlerrm<>'office_forbidden' then raise; end if;
+  end;
+  begin
+    perform public.office_task_list(ceo,51);
+    raise exception 'unexpected unbounded list';
+  exception when raise_exception then
+    if sqlerrm<>'office_invalid_limit' then raise; end if;
+  end;
+  raise notice 'PASS: immutable role assignment, owner isolation, bounded summaries and truthful lock projection';
+end $$;
+reset role;

@@ -177,7 +177,7 @@ grant execute on function public.office_task_commit(uuid,uuid,bigint,text,uuid,j
 -- A bounded, minimal work list: no brief, result content, provider IDs, or lock token.
 -- A lock indicates an outstanding execution, NOT proof that a worker is alive.
 create function public.office_task_list(p_actor uuid,p_limit integer) returns jsonb
-language plpgsql stable security invoker set search_path = '' as $
+language plpgsql stable security invoker set search_path = '' as $office_list$
 declare rows jsonb;
 begin
   if not public.office_task_actor_allowed(p_actor) then raise exception 'office_forbidden'; end if;
@@ -192,7 +192,7 @@ begin
   from (select * from public.office_tasks where owner_auth_user_id=p_actor order by updated_at desc,id desc limit p_limit) t;
   return rows;
 end;
-$;
+$office_list$;
 revoke all on function public.office_task_list(uuid,integer) from public, anon, authenticated, service_role;
 grant execute on function public.office_task_list(uuid,integer) to service_role;
 

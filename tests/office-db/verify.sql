@@ -200,3 +200,36 @@ begin
   raise notice 'PASS: immutable role assignment, owner isolation, bounded summaries and truthful lock projection';
 end $$;
 reset role;
+
+-- Confirm that handoff replay is evidence-based, bounded and owner-only.
+set role service_role;
+do $handoff_test$
+declare
+  ceo constant uuid:='00000000-0000-4000-8000-000000000001';
+  other_ceo constant uuid:='00000000-0000-4000-8000-000000000002';
+  staff constant uuid:='00000000-0000-4000-8000-000000000003';
+  rows jsonb;
+begin
+  rows:=public.office_handoff_list(ceo,50);
+  assert jsonb_array_length(rows)=1;
+  assert rows->0->>'taskId'='00000000-0000-4000-8000-000000000201';
+  assert rows->0->>'fromSlot'='3F-02';
+  assert rows->0->>'toSlot'='3F-03';
+  assert rows->0->'sequence'='2'::jsonb;
+  assert not ((rows->0) ?| array['execution_id','executionId','response_id','budget_id','input','state']);
+  assert public.office_handoff_list(other_ceo,50)='[]'::jsonb;
+  begin
+    perform public.office_handoff_list(staff,50);
+    raise exception 'unexpected staff access';
+  exception when raise_exception then
+    if sqlerrm<>'office_forbidden' then raise; end if;
+  end;
+  begin
+    perform public.office_handoff_list(ceo,51);
+    raise exception 'unexpected unbounded access';
+  exception when raise_exception then
+    if sqlerrm<>'office_invalid_limit' then raise; end if;
+  end;
+  raise notice 'PASS: handoffs require adjacent completed calls and authorized owner';
+end $handoff_test$;
+reset role;

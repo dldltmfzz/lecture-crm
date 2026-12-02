@@ -1,5 +1,7 @@
 import { createTask, decideTask, isRepresentative, runLectureWorkflow, type Decision, type LectureInput, type Ports, type Representative, type Task } from "./workflow";
 
+import { parseBoardRows, type BoardRow } from "./task-board";
+
 export type Snapshot = { task: Task; version: number; running: boolean };
 export type Actor = Representative & { auth_user_id: string };
 export type Rpc = (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
@@ -37,6 +39,11 @@ export function createTaskStore(rpc: Rpc, getActor: () => Promise<Actor | null>)
       const a = await actor(), id = requireId(requestId);
       const task = createTask(input, id);
       return snapshot(await call("office_task_create", { p_actor: a.auth_user_id, p_id: id, p_state: task }), id);
+    },
+    async list(limit = 50): Promise<BoardRow[]> {
+      const a = await actor();
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw Error("OFFICE_INVALID_LIMIT");
+      return parseBoardRows(await call("office_task_list", { p_actor: a.auth_user_id, p_limit: limit }));
     },
     async get(id: string): Promise<Snapshot> { return read(await actor(), id); },
     async execute(id: string, expectedVersion: number, executionId: string, makePorts: () => Ports): Promise<Snapshot> {

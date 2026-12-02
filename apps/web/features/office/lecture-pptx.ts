@@ -52,10 +52,10 @@ function rect(id:number,x:number,y:number,w:number,h:number,color:string){
   return '<p:sp><p:nvSpPr><p:cNvPr id="'+id+'" name="Panel '+id+'"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="'+emu(x)+'" y="'+emu(y)+'"/><a:ext cx="'+emu(w)+'" cy="'+emu(h)+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="'+color+'"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>';
 }
 function slideXml(s:Slide,i:number,total:number){
-  const titleLines=wrap(s.title,34);
+  const titleSize=Array.from(s.title).length>52?22:30;
+  const titleLines=wrap(s.title,titleSize===30?26:36);
   if(titleLines.length>5)throw Error("OFFICE_DECK_TITLE_LIMIT");
-  const titleSize=titleLines.length>2?22:30;
-  const titleH=titleLines.length*titleSize*1.18/72+0.2;
+  const titleH=titleLines.length*titleSize*1.15/72+0.12;
   return xml+'<p:sld'+rootAttrs+'><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="0D1727"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree>'+group+
     rect(2,0,0,13.333,0.08,"66DBEC")+rect(3,0.52,0.52,0.08,0.35,"66DBEC")+
     shape(4,0.75,0.48,11.7,0.4,[s.section+"  /  AI LEADERS"],12,"66DBEC",true)+

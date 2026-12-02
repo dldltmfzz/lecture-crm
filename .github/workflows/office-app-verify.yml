@@ -1,0 +1,52 @@
+name: Office application verification
+
+on:
+  push:
+    branches: ["pixel-ai-office/phase0-readiness"]
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "turbo.json"
+      - ".github/workflows/office-app-verify.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: office-app-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_SUPABASE_URL: "https://example.invalid"
+      NEXT_PUBLIC_SUPABASE_PUBLIC_KEY: "synthetic-ci-not-a-real-key"
+      APP_URL: "http://localhost:3000"
+      OFFICE_STORAGE_ENABLED: "false"
+      OFFICE_AI_ENABLED: "false"
+    steps:
+      - name: Checkout reviewed code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install pinned workspace package manager
+        run: |
+          node --version
+          npm install --global pnpm@10.15.0
+          pnpm --version
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck, unit tests and lint
+        run: pnpm verify:local
+      - name: Build Next.js application
+        run: pnpm --filter @aileaders/web build
+      - name: Build Cloudflare Worker (no deploy)
+        run: pnpm --filter @aileaders/web build:cloudflare

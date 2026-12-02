@@ -67,7 +67,7 @@ function CustomerDrawerContent({
 }) {
   const router = useRouter();
   const [detail, setDetail] = useState<CustomerDetail | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [consultationOpen, setConsultationOpen] = useState(false);
   const [leadOpen, setLeadOpen] = useState(false);
@@ -76,15 +76,36 @@ function CustomerDrawerContent({
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
-    const result = await getCustomerDetailAction(customerId);
-    if (!result.ok) setError(result.error);
-    else setDetail(result.data);
-    setLoading(false);
+    try {
+      const result = await getCustomerDetailAction(customerId);
+      if (!result.ok) setError(result.error);
+      else setDetail(result.data);
+    } catch {
+      setError("고객 정보를 불러오지 못했습니다.");
+    } finally {
+      setLoading(false);
+    }
   }, [customerId]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    let cancelled = false;
+    // A keyed drawer starts in the loading state. Only asynchronous results
+    // update state; ignore a late result after the drawer has been closed.
+    void getCustomerDetailAction(customerId).then(
+      (result) => {
+        if (cancelled) return;
+        if (!result.ok) setError(result.error);
+        else setDetail(result.data);
+        setLoading(false);
+      },
+      () => {
+        if (cancelled) return;
+        setError("고객 정보를 불러오지 못했습니다.");
+        setLoading(false);
+      },
+    );
+    return () => { cancelled = true; };
+  }, [customerId]);
   const currentLead = detail?.leads[0] ?? null;
   const openFollowUp = useMemo(
     () =>

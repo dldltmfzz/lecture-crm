@@ -17,6 +17,7 @@ const fixture = n => "00000000-0000-4000-8000-" + String(n).padStart(12,"0");
 const signatures = {
   office_task_create:{p_actor:"uuid",p_id:"uuid",p_state:"jsonb"},
   office_task_read:{p_actor:"uuid",p_id:"uuid"},
+  office_task_list:{p_actor:"uuid",p_limit:"integer"},
   office_task_claim:{p_actor:"uuid",p_id:"uuid",p_expected:"bigint",p_token:"uuid"},
   office_task_commit:{p_actor:"uuid",p_id:"uuid",p_expected:"bigint",p_operation:"text",p_token:"uuid",p_state:"jsonb"},
   office_budget_reserve:{p_actor:"uuid",p_task:"uuid",p_execution:"uuid",p_budget:"uuid",p_sequence:"integer",p_stage:"text",p_model:"text",p_input_bytes:"integer",p_max_output:"integer"},
@@ -91,6 +92,19 @@ async function run() {
   assert.equal(sql("SELECT count(*) FROM public.office_ai_calls WHERE task_id="+literal(id,"uuid")+" AND status='completed';"),"2");
   assert.equal(sql("SELECT reserved_micros FROM public.office_ai_budgets WHERE id="+literal(b,"uuid")+";"),"30");
   console.log("PASS: TypeScript engine + actual PostgreSQL RPC + simulated provider + versioned approval");
+  const summaries=await store.list(50);
+  const summary=summaries.find(r=>r.id===id);
+  assert.ok(summary);
+  assert.equal(summary.status,"APPROVED");
+  assert.equal(summary.version,3);
+  assert.equal(summary.drafterSlot,"3F-02");
+  assert.equal(summary.reviewerSlot,"3F-03");
+  assert.equal(summary.running,false);
+  assert.equal(summary.attemptCount,1);
+  assert.equal(Object.hasOwn(summary,"task"),false);
+  assert.equal((await createTaskStore(rpc,async()=>other).list()).length,0);
+  await assert.rejects(()=>createTaskStore(rpc,async()=>staff).list(),/FORBIDDEN/);
+  console.log("PASS: persisted assignment and versioned work board through real RPC");
 
   // Revision is a fresh independent request, not an automatic approval.
   const id2=fixture(502), ex2=fixture(602), b2=fixture(702);

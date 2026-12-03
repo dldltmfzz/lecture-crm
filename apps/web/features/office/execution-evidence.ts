@@ -14,7 +14,7 @@ export function parseExecutionEvidence(value:unknown):ExecutionEvidence[]{
     if(r.state==="claimed"){
       if(r.slot!==null||r.stage!==null||r.sequence!==null)throw Error("OFFICE_EXECUTION_RESPONSE");
     }else{
-      if(!["reserved","completed","unknown"].includes(String(r.state))||!int(r.sequence,1,8))throw Error("OFFICE_EXECUTION_RESPONSE");
+      if(typeof r.state!=="string"||!["reserved","completed","unknown"].includes(r.state)||!int(r.sequence,1,8))throw Error("OFFICE_EXECUTION_RESPONSE");
       const draft=r.sequence%2===1;
       if(r.stage!==(draft?"draft":"review")||r.slot!==(draft?LECTURE_ASSIGNMENT.drafterSlot:LECTURE_ASSIGNMENT.reviewerSlot))throw Error("OFFICE_EXECUTION_RESPONSE");
     }

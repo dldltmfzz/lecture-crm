@@ -2,6 +2,7 @@ import { createTask, decideTask, isRepresentative, runLectureWorkflow, type Deci
 
 import { parseBoardRows, type BoardRow } from "./task-board";
 import { parseHandoffs, type Handoff } from "./handoffs";
+import { parseExecutionEvidence, type ExecutionEvidence } from "./execution-evidence";
 
 export type Snapshot = { task: Task; version: number; running: boolean };
 export type Actor = Representative & { auth_user_id: string };
@@ -40,6 +41,11 @@ export function createTaskStore(rpc: Rpc, getActor: () => Promise<Actor | null>)
       const a = await actor(), id = requireId(requestId);
       const task = createTask(input, id);
       return snapshot(await call("office_task_create", { p_actor: a.auth_user_id, p_id: id, p_state: task }), id);
+    },
+    async executions(limit = 50): Promise<ExecutionEvidence[]> {
+      const a = await actor();
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw Error("OFFICE_INVALID_LIMIT");
+      return parseExecutionEvidence(await call("office_execution_list", { p_actor: a.auth_user_id, p_limit: limit }));
     },
     async handoffs(limit = 50): Promise<Handoff[]> {
       const a = await actor();

@@ -14,5 +14,5 @@ export default async function OfficePage() {
   const profile = await requireActiveProfile();
   if (!isRepresentative(profile)) redirect("/home");
   const [board,handoffs,executions] = await Promise.all([readOfficeBoard(),readOfficeHandoffs(),readOfficeExecutions()]);
-  return <div className="space-y-5"><ExecutiveBriefing board={board} handoffs={handoffs}/><OfficeCommandCenter/><OfficeExecutionMonitor result={executions}/><OfficeStaffActivity board={board} handoffs={handoffs}/><OfficeMeetingPlanner/><OfficeWorkBoard result={board}/><OfficeHandoffPanel result={handoffs}/></div>;
+  return <div className="space-y-5"><ExecutiveBriefing board={board} handoffs={handoffs}/><OfficeCommandCenter executions={executions}/><OfficeExecutionMonitor result={executions}/><OfficeStaffActivity board={board} handoffs={handoffs}/><OfficeMeetingPlanner/><OfficeWorkBoard result={board}/><OfficeHandoffPanel result={handoffs}/></div>;
 }

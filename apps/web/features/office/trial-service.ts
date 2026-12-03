@@ -85,3 +85,22 @@ export async function readOfficeExecutions(): Promise<ExecutionResult> {
     return {kind:"unavailable"};
   }
 }
+
+export async function readOfficeCollaboration(id:unknown,version:unknown){
+  await authorize();
+  return createSupabaseOfficeTaskStore().collaboration(idSchema.parse(id),versionSchema.parse(version));
+}
+export async function prepareOfficeCollaboration(id:unknown,version:unknown){
+  await authorize();
+  return createSupabaseOfficeTaskStore().prepareCollaboration(idSchema.parse(id),versionSchema.parse(version));
+}
+export async function advanceOfficeCollaboration(id:unknown,version:unknown,expected:unknown,operation:unknown,confirmed:unknown){
+  await authorize();
+  const op=z.enum(["APPROVE_DESIGN","PREPARE_MARKETING","APPROVE_MARKETING"]).parse(operation);
+  if(op!=="PREPARE_MARKETING"&&confirmed!=="yes")throw Error("OFFICE_EXPLICIT_APPROVAL_REQUIRED");
+  return createSupabaseOfficeTaskStore().advanceCollaboration(idSchema.parse(id),versionSchema.parse(version),z.coerce.number().int().min(1).max(3).parse(expected),op);
+}
+export async function downloadOfficeCollaboration(id:unknown,version:unknown){
+  await authorize();
+  return createSupabaseOfficeTaskStore().downloadCollaboration(idSchema.parse(id),versionSchema.parse(version));
+}

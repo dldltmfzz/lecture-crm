@@ -4,6 +4,7 @@ import { parseBoardRows, type BoardRow } from "./task-board";
 import { parseHandoffs, type Handoff } from "./handoffs";
 import { parseExecutionEvidence, type ExecutionEvidence } from "./execution-evidence";
 import { approvedLectureDraft } from "./lecture-pptx";
+import { parseProjectRows,type ProjectRow } from "./project-console";
 import { parseCollaboration,requireCollaboration,buildDesignArtifact,assertDesignArtifact,marketingFacts,nextCollaborationOperation,type CollaborationOperation } from "./collaboration";
 
 export type Snapshot = { task: Task; version: number; running: boolean };
@@ -88,6 +89,11 @@ export function createTaskStore(rpc: Rpc, getActor: () => Promise<Actor | null>)
       const a = await actor();
       if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw Error("OFFICE_INVALID_LIMIT");
       return parseHandoffs(await call("office_handoff_list", { p_actor: a.auth_user_id, p_limit: limit }));
+    },
+    async projects(limit=50):Promise<ProjectRow[]> {
+      const a=await actor();
+      if(!Number.isInteger(limit)||limit<1||limit>50)throw Error("OFFICE_INVALID_LIMIT");
+      return parseProjectRows(await call("office_project_list",{p_actor:a.auth_user_id,p_limit:limit}));
     },
     async list(limit = 50): Promise<BoardRow[]> {
       const a = await actor();

@@ -64,12 +64,13 @@ jobs:
                 (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM public.office_tasks t),
                 (SELECT jsonb_agg(to_jsonb(t) ORDER BY task_id,version) FROM public.office_task_history t),
                 (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM public.office_ai_budgets t),
-                (SELECT jsonb_agg(to_jsonb(t) ORDER BY execution_id,sequence) FROM public.office_ai_calls t)
+                (SELECT jsonb_agg(to_jsonb(t) ORDER BY execution_id,sequence) FROM public.office_ai_calls t),
+                (SELECT jsonb_agg(to_jsonb(t) ORDER BY task_id,lecture_version) FROM public.office_collaborations t)
               )::text);"
           }
           before="$(digest office_ci)"
           after="$(digest office_restore)"
           test -n "$before"
           test "$before" = "$after"
-          test "$(docker exec "$name" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d office_restore -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname IN ('office_tasks','office_task_history','office_ai_budgets','office_ai_calls') AND c.relrowsecurity;")" = "4"
+          test "$(docker exec "$name" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d office_restore -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname IN ('office_tasks','office_task_history','office_ai_budgets','office_ai_calls','office_collaborations') AND c.relrowsecurity;")" = "5"
           echo "PASS: synthetic PostgreSQL backup and restore preserve data and RLS"

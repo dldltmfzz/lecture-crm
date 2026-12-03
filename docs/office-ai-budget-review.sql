@@ -158,6 +158,41 @@ $handoff$;
 revoke all on function public.office_handoff_list(uuid,integer) from public,anon,authenticated,service_role;
 grant execute on function public.office_handoff_list(uuid,integer) to service_role;
 
+-- Current execution evidence only. An outstanding reservation is not proof
+-- that a provider received the request or that a worker remains alive.
+create function public.office_execution_list(p_actor uuid,p_limit integer) returns jsonb
+language plpgsql stable security invoker set search_path='' as $execution_list$
+declare result jsonb;
+begin
+  if not public.office_task_actor_allowed(p_actor) then raise exception 'office_forbidden'; end if;
+  if p_limit is null or p_limit not between 1 and 50 then raise exception 'office_invalid_limit'; end if;
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'taskId',q.id,'topic',q.topic,'version',q.version,'claimedAt',q.claimed_at,
+    'slot',q.slot,'stage',q.stage,'sequence',q.sequence,'state',q.evidence_state,
+    'observedAt',q.observed_at
+  ) order by q.claimed_at desc,q.id desc),'[]'::jsonb) into result
+  from (
+    select t.id,left(t.state->'input'->>'topic',160) as topic,t.version,t.claimed_at,
+      case c.stage when 'draft' then t.drafter_slot when 'review' then t.reviewer_slot else null end as slot,
+      c.stage,c.sequence,coalesce(c.status,'claimed') as evidence_state,
+      coalesce(c.settled_at,c.created_at,t.claimed_at) as observed_at
+    from public.office_tasks t
+    left join lateral (
+      select a.stage,a.sequence,a.status,a.created_at,a.settled_at
+      from public.office_ai_calls a
+      where a.task_id=t.id and a.actor_id=p_actor and a.execution_id=t.run_token
+      order by a.sequence desc limit 1
+    ) c on true
+    where t.owner_auth_user_id=p_actor and t.workflow_key='lecture_v1'
+      and t.run_token is not null and t.claimed_at is not null
+    order by t.claimed_at desc,t.id desc limit p_limit
+  ) q;
+  return result;
+end;
+$execution_list$;
+revoke all on function public.office_execution_list(uuid,integer) from public,anon,authenticated,service_role;
+grant execute on function public.office_execution_list(uuid,integer) to service_role;
+
 commit;
 
 -- Required release gates:

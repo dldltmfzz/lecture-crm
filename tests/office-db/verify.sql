@@ -233,3 +233,61 @@ begin
   raise notice 'PASS: handoffs require adjacent completed calls and authorized owner';
 end $handoff_test$;
 reset role;
+
+-- Current-execution projection checks; rollback the extra test records so
+-- the existing separate concurrency test can still claim task 203.
+begin;
+insert into public.office_ai_budgets
+ (id,approved_by,approval_reference,enabled,expires_at,cap_micros,draft_model,review_model,draft_reserve_micros,review_reserve_micros,max_input_bytes)
+ values('00000000-0000-4000-8000-000000000104','00000000-0000-4000-8000-000000000001','synthetic execution evidence',true,now()+interval '1 day',100,'mock-draft','mock-review',20,10,60000);
+set role service_role;
+do $execution_test$
+declare
+  ceo constant uuid:='00000000-0000-4000-8000-000000000001';
+  other_ceo constant uuid:='00000000-0000-4000-8000-000000000002';
+  staff constant uuid:='00000000-0000-4000-8000-000000000003';
+  t constant uuid:='00000000-0000-4000-8000-000000000203';
+  ex constant uuid:='00000000-0000-4000-8000-000000000399';
+  b constant uuid:='00000000-0000-4000-8000-000000000104';
+  rows jsonb;
+  item jsonb;
+begin
+  rows:=public.office_execution_list(ceo,50);
+  assert jsonb_array_length(rows)=1;
+  assert rows->0->>'taskId'='00000000-0000-4000-8000-000000000202';
+  assert rows->0->>'state'='unknown';
+  assert rows->0->>'slot'='3F-02';
+  assert public.office_execution_list(other_ceo,50)='[]'::jsonb;
+  assert public.office_task_claim(ceo,t,1,ex);
+  select value into item from jsonb_array_elements(public.office_execution_list(ceo,50)) where value->>'taskId'=t::text;
+  assert item->>'state'='claimed' and item->'slot'='null'::jsonb and item->'sequence'='null'::jsonb;
+  assert public.office_budget_reserve(ceo,t,ex,b,1,'draft','mock-draft',100,2500);
+  select value into item from jsonb_array_elements(public.office_execution_list(ceo,50)) where value->>'taskId'=t::text;
+  assert item->>'state'='reserved' and item->>'slot'='3F-02' and item->>'stage'='draft';
+  assert public.office_budget_settle(ceo,t,ex,b,1,'draft','mock-draft',100,2500,'completed','synthetic-1',50,50);
+  select value into item from jsonb_array_elements(public.office_execution_list(ceo,50)) where value->>'taskId'=t::text;
+  assert item->>'state'='completed' and item->>'slot'='3F-02';
+  assert public.office_budget_reserve(ceo,t,ex,b,2,'review','mock-review',100,1800);
+  select value into item from jsonb_array_elements(public.office_execution_list(ceo,50)) where value->>'taskId'=t::text;
+  assert item->>'state'='reserved' and item->>'slot'='3F-03' and item->'sequence'='2'::jsonb;
+  assert public.office_budget_settle(ceo,t,ex,b,2,'review','mock-review',100,1800,'unknown',null,null,null);
+  select value into item from jsonb_array_elements(public.office_execution_list(ceo,50)) where value->>'taskId'=t::text;
+  assert item->>'state'='unknown' and item->>'slot'='3F-03';
+  assert not (item ?| array['run_token','runToken','execution_id','executionId','budget_id','response_id','model','input','state_json']);
+  assert jsonb_array_length(public.office_execution_list(ceo,1))=1;
+  begin
+    perform public.office_execution_list(staff,50);
+    raise exception 'unexpected staff access';
+  exception when raise_exception then
+    if sqlerrm<>'office_forbidden' then raise; end if;
+  end;
+  begin
+    perform public.office_execution_list(ceo,51);
+    raise exception 'unexpected unbounded access';
+  exception when raise_exception then
+    if sqlerrm<>'office_invalid_limit' then raise; end if;
+  end;
+  raise notice 'PASS: current execution projection separates claim, reservation, confirmed response and unknown outcome';
+end $execution_test$;
+reset role;
+rollback;

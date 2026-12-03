@@ -42,7 +42,7 @@ set plpgsql.check_asserts=on;
 do $$
 declare n text; f record; role_name text;
 begin
-  foreach n in array array['office_tasks','office_task_history','office_ai_budgets','office_ai_calls'] loop
+  foreach n in array array['office_tasks','office_task_history','office_ai_budgets','office_ai_calls','office_collaborations'] loop
     assert (select c.relrowsecurity from pg_class c where c.oid=to_regclass('public.'||n)), 'RLS not enabled: '||n;
     foreach role_name in array array['anon','authenticated'] loop
       assert not has_table_privilege(role_name,'public.'||n,'SELECT,INSERT,UPDATE,DELETE'), 'Browser table grant: '||n;
@@ -125,7 +125,7 @@ begin
   assert (select reserved_micros from public.office_ai_budgets where id=b)=30;
   raise notice 'PASS: approved model, sequence, reservation, duplicate settlement and budget cap';
 
-  reviewed:=initial||jsonb_build_object('status','READY_FOR_APPROVAL','cycle',1,'attempts',jsonb_build_array(jsonb_build_object('checks','[]'::jsonb,'review',jsonb_build_object('passed',true))),'events',initial->'events'||jsonb_build_array(jsonb_build_object('status','READY_FOR_APPROVAL')));
+  reviewed:=initial||jsonb_build_object('status','READY_FOR_APPROVAL','cycle',1,'attempts',jsonb_build_array(jsonb_build_object('checks','[]'::jsonb,'review',jsonb_build_object('passed',true),'draft',jsonb_build_object('title','Synthetic lecture','audience','Synthetic audience','objective','Synthetic objective','outcome','Synthetic outcome'))),'events',initial->'events'||jsonb_build_array(jsonb_build_object('status','READY_FOR_APPROVAL')));
   begin
     perform public.office_task_commit(ceo,t,1,'EXECUTE',ex2,reviewed);
     raise exception 'incorrect lock token accepted';
@@ -291,3 +291,64 @@ begin
 end $execution_test$;
 reset role;
 rollback;
+
+-- Cross-department approvals retain the exact approved source and file digest.
+set role service_role;
+do $collaboration_test$
+declare
+  ceo constant uuid:='00000000-0000-4000-8000-000000000001';
+  other_ceo constant uuid:='00000000-0000-4000-8000-000000000002';
+  staff constant uuid:='00000000-0000-4000-8000-000000000003';
+  t constant uuid:='00000000-0000-4000-8000-000000000201';
+  unapproved constant uuid:='00000000-0000-4000-8000-000000000203';
+  sha constant text:=repeat('a',64);
+  facts jsonb:=jsonb_build_object('title','Synthetic lecture','audience','Synthetic audience','objective','Synthetic objective','outcome','Synthetic outcome','durationMinutes',60,'designSha256',sha);
+  result jsonb;
+begin
+  assert public.office_collaboration_read(ceo,t,3) is null;
+  begin
+    perform public.office_collaboration_prepare(ceo,unapproved,1,sha,1000,10);
+    raise exception 'unexpected unapproved source';
+  exception when raise_exception then if sqlerrm<>'office_conflict' then raise; end if; end;
+  result:=public.office_collaboration_prepare(ceo,t,3,sha,1000,10);
+  assert result->>'stage'='DESIGN_READY' and result->'version'='1'::jsonb;
+  assert not (result ? 'owner_auth_user_id');
+  assert public.office_collaboration_prepare(ceo,t,3,sha,1000,10)=result;
+  begin
+    perform public.office_collaboration_prepare(ceo,t,3,repeat('b',64),1000,10);
+    raise exception 'unexpected changed artifact';
+  exception when raise_exception then if sqlerrm<>'office_artifact_conflict' then raise; end if; end;
+  begin
+    perform public.office_collaboration_step(ceo,t,3,1,'PREPARE_MARKETING',sha,facts);
+    raise exception 'unexpected early marketing';
+  exception when raise_exception then if sqlerrm<>'office_invalid_transition' then raise; end if; end;
+  begin
+    perform public.office_collaboration_read(other_ceo,t,3);
+    raise exception 'unexpected cross owner read';
+  exception when raise_exception then if sqlerrm<>'office_conflict' then raise; end if; end;
+  begin
+    perform public.office_collaboration_read(staff,t,3);
+    raise exception 'unexpected staff read';
+  exception when raise_exception then if sqlerrm<>'office_forbidden' then raise; end if; end;
+  result:=public.office_collaboration_step(ceo,t,3,1,'APPROVE_DESIGN',sha,null);
+  assert result->>'stage'='DESIGN_APPROVED';
+  begin
+    perform public.office_collaboration_step(ceo,t,3,1,'PREPARE_MARKETING',sha,facts);
+    raise exception 'unexpected stale action';
+  exception when raise_exception then if sqlerrm<>'office_conflict' then raise; end if; end;
+  begin
+    perform public.office_collaboration_step(ceo,t,3,2,'PREPARE_MARKETING',sha,facts||jsonb_build_object('price',100));
+    raise exception 'unexpected invented marketing fact';
+  exception when raise_exception then if sqlerrm<>'office_invalid_marketing' then raise; end if; end;
+  result:=public.office_collaboration_step(ceo,t,3,2,'PREPARE_MARKETING',sha,facts);
+  assert result->>'stage'='MARKETING_READY' and result->'marketing'=facts;
+  result:=public.office_collaboration_step(ceo,t,3,3,'APPROVE_MARKETING',sha,null);
+  assert result->>'stage'='MARKETING_APPROVED' and result->'version'='4'::jsonb;
+  assert public.office_collaboration_read(ceo,t,3)=result;
+  begin
+    perform public.office_collaboration_step(ceo,t,3,4,'PUBLISH',sha,null);
+    raise exception 'unexpected publishing';
+  exception when raise_exception then if sqlerrm<>'office_invalid_transition' then raise; end if; end;
+  raise notice 'PASS: cross-department artifact identity, ordered approval, source facts and no publish action';
+end $collaboration_test$;
+reset role;

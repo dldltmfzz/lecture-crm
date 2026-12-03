@@ -20,6 +20,9 @@ const signatures = {
   office_task_list:{p_actor:"uuid",p_limit:"integer"},
   office_handoff_list:{p_actor:"uuid",p_limit:"integer"},
   office_execution_list:{p_actor:"uuid",p_limit:"integer"},
+  office_collaboration_read:{p_actor:"uuid",p_task:"uuid",p_lecture_version:"bigint"},
+  office_collaboration_prepare:{p_actor:"uuid",p_task:"uuid",p_lecture_version:"bigint",p_sha256:"text",p_bytes:"integer",p_slides:"integer"},
+  office_collaboration_step:{p_actor:"uuid",p_task:"uuid",p_lecture_version:"bigint",p_expected:"integer",p_operation:"text",p_sha256:"text",p_marketing:"jsonb"},
   office_task_claim:{p_actor:"uuid",p_id:"uuid",p_expected:"bigint",p_token:"uuid"},
   office_task_commit:{p_actor:"uuid",p_id:"uuid",p_expected:"bigint",p_operation:"text",p_token:"uuid",p_state:"jsonb"},
   office_budget_reserve:{p_actor:"uuid",p_task:"uuid",p_execution:"uuid",p_budget:"uuid",p_sequence:"integer",p_stage:"text",p_model:"text",p_input_bytes:"integer",p_max_output:"integer"},
@@ -40,7 +43,7 @@ async function rpc(name,args) {
   assert.deepEqual(Object.keys(args).sort(),Object.keys(spec).sort());
   try {
     const params=Object.entries(spec).map(([key,type])=>key+" => "+literal(args[key],type)).join(",");
-    return {data:JSON.parse(sql("SELECT to_jsonb(public."+name+"("+params+"))::text;")),error:null};
+    return {data:JSON.parse(sql("SELECT coalesce(to_jsonb(public."+name+"("+params+")),'null'::jsonb)::text;")),error:null};
   } catch(error) { return {data:null,error}; }
 }
 function budget(id,cap,enabled=true) {
@@ -100,6 +103,34 @@ async function run() {
   assert.equal(sql("SELECT count(*) FROM public.office_ai_calls WHERE task_id="+literal(id,"uuid")+" AND status='completed';"),"2");
   assert.equal(sql("SELECT reserved_micros FROM public.office_ai_budgets WHERE id="+literal(b,"uuid")+";"),"30");
   console.log("PASS: TypeScript engine + actual PostgreSQL RPC + simulated provider + versioned approval");
+
+  // Real PPT bytes + source version + ordered approval through actual PostgreSQL.
+  assert.equal(await store.collaboration(id,3),null);
+  await assert.rejects(()=>store.prepareCollaboration(id,2),/NOT_APPROVED/);
+  const design=await store.prepareCollaboration(id,3);
+  assert.equal(design.stage,"DESIGN_READY");
+  assert.equal(design.version,1);
+  assert.equal((await store.prepareCollaboration(id,3)).design_sha256,design.design_sha256);
+  const artifact=await store.downloadCollaboration(id,3);
+  assert.equal(Buffer.from(artifact.bytes).readUInt32LE(0),0x04034b50);
+  assert.equal(require("node:crypto").createHash("sha256").update(artifact.bytes).digest("hex"),design.design_sha256);
+  assert.equal(artifact.bytes.length,design.design_bytes);
+  await assert.rejects(()=>store.advanceCollaboration(id,3,1,"PREPARE_MARKETING"),/COLLAB_CONFLICT/);
+  await assert.rejects(()=>createTaskStore(rpc,async()=>other).downloadCollaboration(id,3),/STORAGE_FAILED/);
+  await assert.rejects(()=>createTaskStore(rpc,async()=>staff).prepareCollaboration(id,3),/FORBIDDEN/);
+  assert.equal((await store.advanceCollaboration(id,3,1,"APPROVE_DESIGN")).stage,"DESIGN_APPROVED");
+  await assert.rejects(()=>store.advanceCollaboration(id,3,1,"APPROVE_DESIGN"),/COLLAB_CONFLICT/);
+  const marketing=await store.advanceCollaboration(id,3,2,"PREPARE_MARKETING");
+  assert.equal(marketing.marketing.title,draft.title);
+  assert.equal(marketing.marketing.audience,draft.audience);
+  assert.equal(marketing.marketing.durationMinutes,60);
+  assert.equal(marketing.marketing.designSha256,design.design_sha256);
+  assert.equal(Object.hasOwn(marketing.marketing,"price"),false);
+  assert.equal((await store.advanceCollaboration(id,3,3,"APPROVE_MARKETING")).stage,"MARKETING_APPROVED");
+  assert.equal((await store.collaboration(id,3)).version,4);
+  assert.equal(p.calls(),2);
+  console.log("PASS: actual PPTX bytes + persisted design identity + ordered marketing approval without another provider call");
+
   const summaries=await store.list(50);
   const summary=summaries.find(r=>r.id===id);
   assert.ok(summary);

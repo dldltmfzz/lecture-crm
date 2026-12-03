@@ -283,6 +283,27 @@ end $collab_step$;
 revoke all on function public.office_collaboration_read(uuid,uuid,bigint),public.office_collaboration_prepare(uuid,uuid,bigint,text,integer,integer),public.office_collaboration_step(uuid,uuid,bigint,integer,text,text,jsonb) from public,anon,authenticated,service_role;
 grant execute on function public.office_collaboration_read(uuid,uuid,bigint),public.office_collaboration_prepare(uuid,uuid,bigint,text,integer,integer),public.office_collaboration_step(uuid,uuid,bigint,integer,text,text,jsonb) to service_role;
 
+-- Executive console joins only the current approved lecture version with its
+-- collaboration record. A missing record is not a completed department.
+create function public.office_project_list(p_actor uuid,p_limit integer) returns jsonb
+language plpgsql stable security invoker set search_path='' as $project_list$
+declare rows jsonb;
+begin
+  if not public.office_task_actor_allowed(p_actor) then raise exception 'office_forbidden'; end if;
+  if p_limit is null or p_limit not between 1 and 50 then raise exception 'office_invalid_limit'; end if;
+  select coalesce(jsonb_agg(b.value||jsonb_build_object('collaboration',
+    case when c.task_id is null then 'null'::jsonb else jsonb_build_object(
+      'lectureVersion',c.lecture_version,'version',c.version,'stage',c.stage,'slideCount',c.slide_count
+    ) end) order by b.ordinality),'[]'::jsonb) into rows
+  from jsonb_array_elements(public.office_task_list(p_actor,p_limit)) with ordinality b(value,ordinality)
+  left join public.office_collaborations c on c.task_id=(b.value->>'id')::uuid
+    and c.owner_auth_user_id=p_actor and c.lecture_version=(b.value->>'version')::bigint
+    and b.value->>'status'='APPROVED' and b.value->'running'='false'::jsonb;
+  return rows;
+end $project_list$;
+revoke all on function public.office_project_list(uuid,integer) from public,anon,authenticated,service_role;
+grant execute on function public.office_project_list(uuid,integer) to service_role;
+
 commit;
 
 -- Release gates: isolate and test permissions, auth/profile lookup, concurrent claims,

@@ -19,6 +19,7 @@ const signatures = {
   office_task_read:{p_actor:"uuid",p_id:"uuid"},
   office_task_list:{p_actor:"uuid",p_limit:"integer"},
   office_handoff_list:{p_actor:"uuid",p_limit:"integer"},
+  office_execution_list:{p_actor:"uuid",p_limit:"integer"},
   office_task_claim:{p_actor:"uuid",p_id:"uuid",p_expected:"bigint",p_token:"uuid"},
   office_task_commit:{p_actor:"uuid",p_id:"uuid",p_expected:"bigint",p_operation:"text",p_token:"uuid",p_state:"jsonb"},
   office_budget_reserve:{p_actor:"uuid",p_task:"uuid",p_execution:"uuid",p_budget:"uuid",p_sequence:"integer",p_stage:"text",p_model:"text",p_input_bytes:"integer",p_max_output:"integer"},
@@ -58,6 +59,12 @@ function ports(taskId,executionId,budgetId,outputs) {
     assert.equal(body.store,false);
     assert.ok(calls<outputs.length,"Unexpected extra provider call");
     const current=outputs[calls++];
+    const evidence=(await store.executions(50)).find(r=>r.taskId===taskId);
+    assert.ok(evidence,"Current execution reservation must be visible before transport");
+    assert.equal(evidence.sequence,calls);
+    assert.equal(evidence.slot,calls%2?"3F-02":"3F-03");
+    assert.equal(evidence.state,"reserved");
+    assert.equal(Object.hasOwn(evidence,"executionId"),false);
     if(current instanceof Error)throw current;
     assert.equal(body.model,calls%2?"mock-draft":"mock-review");
     return new Response(JSON.stringify({status:"completed",id:"synthetic-response-"+calls,usage:{input_tokens:100,output_tokens:80},output:[{type:"message",content:[{type:"output_text",text:JSON.stringify(current)}]}]}));
@@ -171,5 +178,11 @@ async function run() {
   assert.equal((await createTaskStore(rpc,async()=>other).handoffs()).length,0);
   await assert.rejects(()=>createTaskStore(rpc,async()=>staff).handoffs(),/FORBIDDEN/);
   console.log("PASS: real RPC handoff projection, revisions and exclusion of uncertain calls");
+  const active=await store.executions(50);
+  assert.ok(!active.some(e=>[id,id2,id3,id4,id6].includes(e.taskId)));
+  assert.ok(active.some(e=>e.taskId===fixture(202)&&e.state==="unknown"));
+  assert.equal((await createTaskStore(rpc,async()=>other).executions()).length,0);
+  await assert.rejects(()=>createTaskStore(rpc,async()=>staff).executions(),/FORBIDDEN/);
+  console.log("PASS: real RPC execution evidence follows reservations and excludes committed tasks");
 }
 run().catch(error=>{console.error(error.message);process.exitCode=1;});

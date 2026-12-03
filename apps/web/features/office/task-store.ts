@@ -3,6 +3,8 @@ import { createTask, decideTask, isRepresentative, runLectureWorkflow, type Deci
 import { parseBoardRows, type BoardRow } from "./task-board";
 import { parseHandoffs, type Handoff } from "./handoffs";
 import { parseExecutionEvidence, type ExecutionEvidence } from "./execution-evidence";
+import { approvedLectureDraft } from "./lecture-pptx";
+import { parseCollaboration,requireCollaboration,buildDesignArtifact,assertDesignArtifact,marketingFacts,nextCollaborationOperation,type CollaborationOperation } from "./collaboration";
 
 export type Snapshot = { task: Task; version: number; running: boolean };
 export type Actor = Representative & { auth_user_id: string };
@@ -36,7 +38,42 @@ export function createTaskStore(rpc: Rpc, getActor: () => Promise<Actor | null>)
   async function commit(a: Actor, old: Snapshot, next: Task, operation: string, token: string | null) {
     return snapshot(await call("office_task_commit", { p_actor: a.auth_user_id, p_id: old.task.id, p_expected: old.version, p_operation: operation, p_token: token, p_state: next }), old.task.id);
   }
+  async function collaboration(a:Actor,id:string,sourceVersion:number){
+    const source=await read(a,id);
+    approvedLectureDraft(source,sourceVersion);
+    const args={p_actor:a.auth_user_id,p_task:id,p_lecture_version:sourceVersion};
+    return {source,args,record:parseCollaboration(await call("office_collaboration_read",args),id,sourceVersion)};
+  }
   return {
+    async collaboration(id:string,sourceVersion:number){
+      return (await collaboration(await actor(),id,sourceVersion)).record;
+    },
+    async prepareCollaboration(id:string,sourceVersion:number){
+      const a=await actor(),source=await read(a,id);
+      const artifact=await buildDesignArtifact(source,sourceVersion);
+      const value=await call("office_collaboration_prepare",{p_actor:a.auth_user_id,p_task:id,p_lecture_version:sourceVersion,p_sha256:artifact.sha256,p_bytes:artifact.size,p_slides:artifact.slideCount});
+      const record=requireCollaboration(value,id,sourceVersion);
+      assertDesignArtifact(record,artifact);
+      return record;
+    },
+    async advanceCollaboration(id:string,sourceVersion:number,expected:number,operation:CollaborationOperation){
+      const {source,args,record}=await collaboration(await actor(),id,sourceVersion);
+      if(!record||record.version!==expected||nextCollaborationOperation(record)!==operation)throw Error("OFFICE_COLLAB_CONFLICT");
+      const artifact=await buildDesignArtifact(source,sourceVersion);
+      assertDesignArtifact(record,artifact);
+      const marketing=operation==="PREPARE_MARKETING"?marketingFacts(source,sourceVersion,artifact.sha256):null;
+      const updated=requireCollaboration(await call("office_collaboration_step",{...args,p_expected:expected,p_operation:operation,p_sha256:artifact.sha256,p_marketing:marketing}),id,sourceVersion);
+      assertDesignArtifact(updated,artifact);
+      if(updated.version!==expected+1)throw Error("OFFICE_COLLAB_RESPONSE");
+      return updated;
+    },
+    async downloadCollaboration(id:string,sourceVersion:number){
+      const {source,record}=await collaboration(await actor(),id,sourceVersion);
+      if(!record)throw Error("OFFICE_COLLAB_NOT_FOUND");
+      const artifact=await buildDesignArtifact(source,sourceVersion);
+      assertDesignArtifact(record,artifact);
+      return artifact;
+    },
     async create(input: LectureInput, requestId: string): Promise<Snapshot> {
       const a = await actor(), id = requireId(requestId);
       const task = createTask(input, id);

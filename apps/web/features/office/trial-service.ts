@@ -7,6 +7,7 @@ import { runPaidOfficeTask } from "./server-runner";
 import type { BoardResult } from "./task-board";
 import type { HandoffResult } from "./handoffs";
 import type { ExecutionResult } from "./execution-evidence";
+import type { ProjectResult } from "./project-console";
 
 const idSchema = z.string().uuid().transform(x => x.toLowerCase());
 const versionSchema = z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
@@ -103,4 +104,12 @@ export async function advanceOfficeCollaboration(id:unknown,version:unknown,expe
 export async function downloadOfficeCollaboration(id:unknown,version:unknown){
   await authorize();
   return createSupabaseOfficeTaskStore().downloadCollaboration(idSchema.parse(id),versionSchema.parse(version));
+}
+
+export async function readOfficeProjects():Promise<ProjectResult>{
+  if(!trialStorageEnabled())return {kind:"disabled"};
+  try{
+    await authorize();
+    return {kind:"ready",rows:await createSupabaseOfficeTaskStore().projects(50)};
+  }catch{return {kind:"unavailable"};}
 }
